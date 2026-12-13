@@ -112,7 +112,7 @@ class SkillManager:
         if not self.user_dir or not self.user_dir.exists():
             return
         seen = set()
-        for path in sorted(self.user_dir.glob("*.py")):
+        for path in sorted([*self.user_dir.glob("*.py"), *self.user_dir.glob("plugins/*.py")]):
             if path.name.startswith("_"):
                 continue
             seen.add(path)

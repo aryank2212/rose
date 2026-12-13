@@ -9,6 +9,9 @@
     rose import-chats F   learn how you write from a WhatsApp .txt export or an Instagram message_1.json
     rose ask "question"   ask Rose something by typing
     rose voice            download the English voice now
+    rose enroll --name N  record a guest's voice (a family member or friend) for guest mode
+    rose google-login     sign in to Google once, for Calendar and Gmail
+    rose plugins          list installed shared skills
 """
 
 from __future__ import annotations
@@ -66,7 +69,7 @@ def cmd_check(_args: argparse.Namespace) -> int:
     return asyncio.run(go())
 
 
-def cmd_enroll(_args: argparse.Namespace) -> int:
+def cmd_enroll(args: argparse.Namespace) -> int:
     import numpy as np
     import sounddevice as sd
 
@@ -84,8 +87,39 @@ def cmd_enroll(_args: argparse.Namespace) -> int:
         sd.wait()
         clips.append(np.asarray(audio[:, 0]))
         print("   Got it.")
-    VoiceID().enroll(clips)
-    print("\nDone. Rose will now only obey your voice. Run this again any time to redo it.")
+    name = (getattr(args, "name", "") or "").strip()
+    VoiceID().enroll(clips, name=name)
+    if name:
+        print(f"\nDone. Rose knows {name}'s voice now. Turn on guest mode to let them ask her things.")
+    else:
+        print("\nDone. Rose will now only obey your voice. Run this again any time to redo it.")
+    return 0
+
+
+def cmd_google_login(_args: argparse.Namespace) -> int:
+    from .core.google import login, save_secret
+    from .core.settings import Settings
+
+    s = Settings.load()
+    cid, csec = s.secret("GOOGLE_CLIENT_ID"), s.secret("GOOGLE_CLIENT_SECRET")
+    if not cid or not csec:
+        print("First make an OAuth client in Google Cloud (type: Desktop app), turn on the Calendar and "
+              "Gmail APIs, and put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in secrets.env.")
+        return 1
+    save_secret("GOOGLE_REFRESH_TOKEN", login(cid, csec))
+    print("Signed in. Rose can read your calendar and mail now; every change still asks you first.")
+    return 0
+
+
+def cmd_plugins(_args: argparse.Namespace) -> int:
+    from .core.paths import skills_dir
+
+    folder = skills_dir() / "plugins"
+    files = sorted(folder.glob("*.py")) if folder.is_dir() else []
+    if not files:
+        print("No shared skills installed. Ask Rose to browse plugins.")
+    for f in files:
+        print(f"  {f.stem}")
     return 0
 
 
@@ -171,7 +205,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("run", help="start Rose (the default)")
     sub.add_parser("settings", help="open the settings window")
     sub.add_parser("check", help="run the self-check")
-    sub.add_parser("enroll", help="record your voice")
+    enr = sub.add_parser("enroll", help="record your voice (or a guest's with --name)")
+    enr.add_argument("--name", default="", help="a guest's name, for guest mode")
+    sub.add_parser("google-login", help="sign in to Google for Calendar and Gmail")
+    sub.add_parser("plugins", help="list installed shared skills")
     sub.add_parser("pair", help="show the WhatsApp Web extension pairing code")
     imp = sub.add_parser("import-chats", help="learn your writing style from an exported chat")
     imp.add_argument("file")
@@ -184,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     handlers = {
         None: cmd_run, "run": cmd_run, "settings": cmd_settings, "check": cmd_check, "enroll": cmd_enroll,
         "pair": cmd_pair, "import-chats": cmd_import, "ask": cmd_ask, "voice": cmd_voice,
+        "google-login": cmd_google_login, "plugins": cmd_plugins,
     }
     try:
         return handlers[args.cmd](args)

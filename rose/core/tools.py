@@ -146,3 +146,31 @@ class ToolBox:
             except Exception:  # noqa: BLE001
                 log.exception("Tool listener failed")
         return text
+
+
+class ToolView:
+    """A smaller toolbox: only some tools are visible and callable.
+
+    Used for guest voices: a friend can ask for music or the weather, and
+    nothing else exists for them, so no wording can reach your messages.
+    """
+
+    def __init__(self, box: ToolBox, allowed: set[str]) -> None:
+        self.box = box
+        self.allowed = set(allowed)
+        self.listeners = box.listeners
+
+    @property
+    def names(self) -> list[str]:
+        return [n for n in self.box.names if n in self.allowed]
+
+    def get(self, name: str) -> Tool | None:
+        return self.box.get(name) if name in self.allowed else None
+
+    def declarations(self) -> list[dict[str, Any]]:
+        return [t.declaration() for n in self.names if (t := self.box.get(n))]
+
+    async def call(self, name: str, args: dict[str, Any] | str | None) -> str:
+        if name not in self.allowed:
+            return f"{name} isn't available to guests."
+        return await self.box.call(name, args)

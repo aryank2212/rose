@@ -87,9 +87,19 @@ async def run_checks(ctx) -> list[Check]:  # noqa: ANN001
     if s.get("homelab", "host"):
         out.append(Check("ssh", shutil.which("ssh") is not None, "found" if shutil.which("ssh") else
                          "ssh isn't installed, so anton can't be checked"))
+    if s.secret("GOOGLE_CLIENT_ID"):
+        ok = bool(s.secret("GOOGLE_REFRESH_TOKEN"))
+        out.append(Check("Google", ok, "signed in" if ok else "not signed in yet; run: rose google-login"))
+    optional = (("chess", "chess coach"), ("ephem", "sky tonight"), ("pypdf", "reading PDFs"),
+                ("mediapipe", "gestures"), ("cv2", "the webcam"), ("psutil", "laptop health"),
+                ("PIL", "ask about this"), ("send2trash", "safe deleting"), ("lz4", "Firefox tabs in snapshots"))
+    missing = [f"{why} ({mod})" for mod, why in optional if not _has(mod)]
+    out.append(Check("optional extras", True, "all installed" if not missing else
+                     "not installed, only needed for: " + ", ".join(missing)))
     free = shutil.disk_usage(paths.data_dir()).free / 1e9
     out.append(Check("disk", free > 1, f"{free:.1f} GB free"))
-    failed = getattr(getattr(ctx, "skills", None), "failed", {}) or ctx.extras.get("skills_failed", {})
+    sm = ctx.extras.get("skill_manager")
+    failed = getattr(sm, "failed", {}) or ctx.extras.get("skills_failed", {})
     for name, err in failed.items():
         out.append(Check(f"skill {name}", False, err))
     return out

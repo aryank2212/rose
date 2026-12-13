@@ -88,10 +88,60 @@ brief and a night wrap, reminders, and a self-check.
 Every action that installs, deletes, sends, restarts or runs a risky command
 waits for your Allow. Everything Rose does is written to an activity log.
 
+## New in 0.2
+
+**Rose herself**
+- **Her face:** an animated orb on the notch that shows when she's asleep, listening, thinking or talking.
+- **Interrupt and correct:** say "stop" to cut her off, or "no, I meant Firefox" within 30 seconds to fix the last ask.
+- **Undo:** "undo that" puts back her last change (volume, brightness, apps, moods, moved files, code fixes, calendar changes). Undoing something on your accounts asks first.
+- **Far-field hearing:** quiet speech from across the room is brought up before it's turned into text.
+- **Music ducking:** music goes quiet when you say the wake word and comes back after.
+- **Guest mode:** record a family member's voice with `rose enroll --name Maa`, turn guest mode on, and they can ask safe things (time, weather, space, music). Only you can do anything else.
+- **Moods:** "coding mode" or "wind down" sets the volume, brightness, music and apps for that mood in one go.
+
+**Your day**
+- **Ask about this:** point at anything on screen and ask "what's this?".
+- **Clipboard history:** "paste what I copied before that". Passwords and codes are never kept.
+- **Read aloud:** reads a page or file in English, and stops when you speak.
+- **Daily log and search:** Rose writes a short journal each night; "what did I do on Tuesday?" and "find that note about tunnels" search your notes and messages.
+- **Habits:** "add a habit: run 3 km", "I ran today", a weekly chart on screen, and what's left in the morning brief.
+- **Focus streaks:** days with 25 focused minutes keep your streak, shown on the notch.
+- **Expenses:** payment notifications and bank statements become a spending summary by category.
+- **Tidy downloads:** sorts your downloads folder into folders, and offers to clear old installers to the trash.
+- **Project snapshots:** "save this setup as rose work", then "restore rose work" reopens apps, the terminal folder, changed files and Firefox tabs.
+- **Weekly review:** every Sunday at 7 PM, your screen time, focus, habits, commits and loose ends.
+- **Laptop health:** heat and battery warnings before they become a problem, and what is using the most power.
+
+**Calendar and mail** (sign in once with `rose google-login`)
+- **Calendar by voice:** "what's on tomorrow?", "add gym on Friday at 6 pm", "move my 3 pm to 5". Every change waits for your Allow.
+- **Email triage:** sorts unread Gmail into people, codes, bills and newsletters and reads out who wants what. Replies are saved as drafts after your Allow. Rose has no code that sends mail.
+
+**Coding and study**
+- **Pair programming:** "why is this failing?" runs the tests, explains, and offers a fix that's applied only on your Allow.
+- **Terminal helper:** "how do I find big files?" gives the command for your system, and runs it only if you say so.
+- **GitHub by voice:** drafts an issue for you to check before it's posted.
+- **Study planner and GSoC helper:** a roadmap with quizzes, plus GSoC dates, good first issues and proposal review.
+- **Paper explainer:** arXiv or PDF papers explained at your level, then questions about them.
+- **Meeting notes:** offers to record a call (asks every time) and writes the summary.
+
+**Space, chess and the rest**
+- **Sky tonight:** visible planets, ISS passes over you and meteor showers.
+- **Daily space fact** in the morning brief, or any time.
+- **Chess coach:** play Stockfish by voice, Lichess puzzles, and a review of your last game.
+- **Philosophy mode** and thought experiments to argue about.
+- **Ambient display:** the time, weather, your next reminder, focus streak and the space picture when the laptop sits idle.
+- **Your message twin:** drafts replies in your style as messages come in; nothing goes out until you say send it and Allow.
+- **Gestures:** thumbs up to say yes, a fist to stop. Off until you turn on both the webcam and gestures yourself.
+- **Shared skills:** browse and install community skills; each is checked first and refused if it runs programs, opens network connections or reads your keys.
+
+Some features need an optional package. `rose check` lists which are missing,
+and `pip install "rose[all]"` installs them all.
+
 ## Your own skills
 
 Drop a Python file into `~/.config/rose/skills` (Windows:
-`%APPDATA%\Rose\skills`). Rose loads it within a few seconds:
+`%APPDATA%\Rose\skills`). Rose loads it within a few seconds. Shared skills
+you install by voice go in its `plugins` folder; `rose plugins` lists them.
 
 ```python
 from rose.core.skills import Skill

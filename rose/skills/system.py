@@ -10,6 +10,7 @@ from datetime import datetime
 
 from ..core.skills import Skill
 from ..core.tools import tool
+from ..desktop.extras import volume_number
 from ..desktop.base import DesktopError
 
 
@@ -25,7 +26,9 @@ class System(Skill):
     @tool("open_app", "Open an installed app by name, e.g. Firefox, Spotify, VS Code.",
           {"name": {"type": "string"}}, ["name"])
     async def open_app(self, name: str) -> str:
-        return await self.d.open_app(name)
+        result = await self.d.open_app(name)
+        self.ctx.undo.push(f"opening {name}", lambda: self.d.close_window(name))
+        return result
 
     @tool("close_window", "Close an open window by app name or title.", {"name": {"type": "string"}}, ["name"])
     async def close_window(self, name: str) -> str:
@@ -49,16 +52,41 @@ class System(Skill):
     @tool("volume", "Set the volume to a level (0-100) or change it by an amount (+10, -10). No arguments reads it.",
           {"level": {"type": "integer"}, "change": {"type": "integer"}})
     async def volume(self, level: int | None = None, change: int | None = None) -> str:
-        return await self.d.set_volume(level=level, change=change)
+        if level is None and change is None:
+            return await (self.d.volume_now() if hasattr(self.d, "volume_now") else self.d.set_volume())
+        before = await self._read("volume")
+        result = await self.d.set_volume(level=level, change=change)
+        if before is not None:
+            self.ctx.undo.push(f"the volume change (back to {before}%)", lambda: self.d.set_volume(level=before))
+        return result
+
+    async def _read(self, what: str) -> int | None:
+        try:
+            if what == "volume":
+                text = await (self.d.volume_now() if hasattr(self.d, "volume_now") else self.d.set_volume())
+            else:
+                text = await self.d.set_brightness()
+        except Exception:  # noqa: BLE001
+            return None
+        return volume_number(text)
 
     @tool("mute_sound", "Mute or unmute the computer's sound (not Rose).")
     async def mute_sound(self) -> str:
-        return await self.d.toggle_mute()
+        result = await self.d.toggle_mute()
+        self.ctx.undo.push("the mute", self.d.toggle_mute)
+        return result
 
     @tool("brightness", "Set screen brightness (1-100) or change it by an amount. No arguments reads it.",
           {"level": {"type": "integer"}, "change": {"type": "integer"}})
     async def brightness(self, level: int | None = None, change: int | None = None) -> str:
-        return await self.d.set_brightness(level=level, change=change)
+        if level is None and change is None:
+            return await self.d.set_brightness()
+        before = await self._read("brightness")
+        result = await self.d.set_brightness(level=level, change=change)
+        if before is not None:
+            self.ctx.undo.push(f"the brightness change (back to {before}%)",
+                               lambda: self.d.set_brightness(level=before))
+        return result
 
     @tool("music", "Control music: play_pause, play, pause, next, previous, stop.",
           {"action": {"type": "string", "enum": ["play_pause", "play", "pause", "next", "previous", "stop"]}},
@@ -103,3 +131,8 @@ class System(Skill):
 
 def quote(cmd: list[str]) -> str:
     return " ".join(shlex.quote(c) for c in cmd)
+
+    @tool("undo_last", "Undo the last thing Rose changed (volume, brightness, an app she opened, a mood, moved files, "
+                       "a code fix), within the last hour.")
+    async def undo_last(self) -> str:
+        return await self.ctx.undo.undo(self.ctx.guard)

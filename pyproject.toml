@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rose-assistant"
-version = "0.1.0"
+version = "0.2.0"
 description = "Rose: a fast, English-only voice assistant for Linux and Windows"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,6 +21,16 @@ dependencies = [
 
 [project.optional-dependencies]
 voiceid = ["resemblyzer>=0.1.4"]
+chess = ["chess>=1.10"]
+sky = ["ephem>=4.1"]
+papers = ["pypdf>=4.0"]
+camera = ["opencv-python>=4.8", "mediapipe>=0.10"]
+health = ["psutil>=5.9"]
+screen = ["Pillow>=10.0"]
+files = ["send2trash>=1.8", "lz4>=4.0"]
+calls = ["soundcard>=0.4; sys_platform == 'win32'"]
+all = ["resemblyzer>=0.1.4", "chess>=1.10", "ephem>=4.1", "pypdf>=4.0", "opencv-python>=4.8", "mediapipe>=0.10",
+       "psutil>=5.9", "Pillow>=10.0", "send2trash>=1.8", "lz4>=4.0", "soundcard>=0.4; sys_platform == 'win32'"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23"]
 
 [project.scripts]

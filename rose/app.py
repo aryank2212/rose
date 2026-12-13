@@ -69,6 +69,7 @@ class Rose:
         self.ctx.brain = build_brain(self.settings)
         self.skills = SkillManager(self.ctx, paths.skills_dir())
         self.ctx.extras["skills_failed"] = self.skills.failed
+        self.ctx.extras["skill_manager"] = self.skills
         self.text_chat = Conversation(self.ctx.brain, self.ctx.tools, system_prompt(self.ctx.owner))
         self._text_lock = asyncio.Lock()
 
@@ -128,6 +129,8 @@ class Rose:
             self.ctx.set_screen(notch.show)
             self.ctx.guard.add_approver(notch.approver)
             self.ctx.guard.closed_listeners.append(lambda aid: notch.show("ask_closed", aid))
+            # Rose's face follows her state, whoever changed it.
+            self.ctx.state.subscribe(lambda change: notch.show(change.after.value, ""))
         else:
             self.ctx.set_screen(notch.show)  # prints to the terminal instead
 
@@ -162,6 +165,7 @@ class Rose:
         notices = NoticeBoard([str(x) for x in s.get("messaging", "important_contacts")])
         loop = VoiceLoop(self.ctx, mic.frames, quick, main, speech, conversation, notices, voice_id)
         self.voice = loop
+        self.ctx.extras["voice_loop"] = loop
         self.conversation = conversation
         self.ctx.set_voice(loop.say)
         self.ctx.guard.add_approver(loop.ask_aloud)

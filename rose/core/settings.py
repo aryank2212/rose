@@ -53,6 +53,11 @@ SCHEMA: dict[str, dict[str, tuple[type | tuple[type, ...], Any, str]]] = {
         "speaker_device": ((str, int), "", "Speaker name or index. Empty means the system default."),
         "mute_phrase": (str, "mute yourself", "Phrase that mutes Rose."),
         "unmute_phrase": (str, "wake up", "Phrase that unmutes Rose."),
+        "far_field": (bool, True, "Hear you from across the room: boost quiet speech and lower music when you call."),
+        "duck_music_to": (int, 25, "Music volume (percent) while Rose listens after the wake word."),
+        "guest_tools": (list, ["music", "volume", "current_time", "weather_now", "where_is_iss", "space_picture",
+                               "space_fact", "sky_tonight", "read_aloud_stop"],
+                        "What a guest voice may ask for. Messages, files and settings are never on this list."),
     },
     "brain": {
         "provider": (str, "gemini", "gemini or ollama."),
@@ -75,6 +80,9 @@ SCHEMA: dict[str, dict[str, tuple[type | tuple[type, ...], Any, str]]] = {
         "auto_texter_contacts": (list, [], "Who the auto-texter may answer. Empty means nobody."),
         "webcam": (bool, False, "Allow Rose to use the webcam. Owner-only."),
         "reply_style": (str, "like_me", "like_me (write as you) or plain. Owner-only."),
+        "gestures": (bool, False, "Hand gestures through the webcam (needs webcam on too). Owner-only."),
+        "clipboard_history": (bool, True, "Remember what you copy, on this laptop only. Owner-only."),
+        "meeting_notes": (bool, True, "Allow Rose to record calls for notes when you ask. Owner-only."),
     },
     "desktop": {
         "backend": (str, "auto", "auto, hyprland, gnome, kde, x11, windows."),
@@ -108,6 +116,68 @@ SCHEMA: dict[str, dict[str, tuple[type | tuple[type, ...], Any, str]]] = {
         "sample_seconds": (int, 30, "How often the log notes the active window."),
         "keep_days": (int, 30, "Days of history kept."),
     },
+    "chess": {
+        "lichess_user": (str, "", "Your Lichess username, for reviewing your games."),
+        "stockfish": (str, "stockfish", "Stockfish program name or path."),
+        "level": (int, 5, "How strong Rose plays (1 to 20)."),
+    },
+    "meeting": {
+        "offer_when_call_opens": (bool, True, "Offer notes when Zoom, Meet, Teams or Discord opens a call."),
+        "call_apps": (list, ["zoom", "meet.google.com", "teams", "discord", "webex", "jitsi"], "Windows that mean a call."),
+    },
+    "study": {
+        "daily_minutes": (int, 180, "Study target per day in minutes."),
+    },
+    "clipboard": {
+        "keep_days": (int, 7, "Days of clipboard history kept."),
+        "max_items": (int, 500, "Most items kept."),
+    },
+    "health": {
+        "cpu_temp_warn": (int, 90, "Warn when the CPU is this hot (Celsius)."),
+        "gpu_temp_warn": (int, 83, "Warn when the GPU is this hot (Celsius)."),
+        "battery_warn": (int, 15, "Warn when the battery drops to this percent while unplugged."),
+        "check_seconds": (int, 30, "How often Rose checks."),
+    },
+    "memory": {
+        "folders": (list, ["~/Documents", "~/Notes", "~/notes"], "Folders Rose may search on this laptop."),
+        "include_messages": (bool, True, "Also search your WhatsApp and Instagram history kept by Rose."),
+    },
+    "github": {
+        "repos": (list, [], "Short names for repos, like clove=aryank2212/CLOVE."),
+        "default_owner": (str, "aryank2212", "GitHub account used when only a repo name is given."),
+    },
+    "moods": {
+        "coding": (str, "theme=dark; dnd=on; brightness=70; music=", "Coding mode."),
+        "gaming": (str, "theme=dark; dnd=on; brightness=100; music=", "Gaming mode."),
+        "wind_down": (str, "theme=dark; dnd=on; brightness=35; music=", "Wind-down mode."),
+    },
+    "ambient": {
+        "idle_minutes": (int, 0, "Show the ambient screen after this many idle minutes. 0 means only when asked."),
+    },
+    "plugins": {
+        "index_url": (str, "", "Where shared Rose skills are listed (a git repo or JSON file you trust)."),
+        "strict": (bool, True, "Refuse shared skills that run programs, open network sockets, load native code or read Rose's secrets."),
+    },
+    "downloads": {
+        "folder": (str, "~/Downloads", "Your downloads folder."),
+        "installer_days": (int, 30, "Installers older than this are offered for clearing."),
+    },
+    "gsoc": {
+        "orgs": (list, [], "Organisations you're looking at, like python, cern-hsf."),
+        "dates": (list, [], "Dates to remember, like 2027-03-16=Proposals open."),
+        "remind_days": (list, [7, 3, 1], "Days before each date to remind you."),
+    },
+    "expenses": {
+        "currency": (str, "Rs", "Currency word for summaries."),
+    },
+    "google": {
+        "calendar_id": (str, "primary", "Calendar to read and change."),
+        "gmail": (bool, True, "Let Rose read and sort your mail (never send)."),
+    },
+    "review": {
+        "weekly": (str, "Sun 19:00", "Weekly review time (Day HH:MM), empty to turn off."),
+        "code_folders": (list, ["~/code", "~/projects", "~/src"], "Where your git projects live."),
+    },
     "brief": {
         "morning": (str, "08:30", "Time of the morning brief (HH:MM), empty to turn off."),
         "night": (str, "23:00", "Time of the night wrap-up (HH:MM), empty to turn off."),
@@ -125,6 +195,11 @@ SECRET_NAMES = (
     "GOWA_WEBHOOK_SECRET",
     "INSTAGRAM_APP_SECRET",
     "INSTAGRAM_VERIFY_TOKEN",
+    "GITHUB_TOKEN",
+    "LICHESS_TOKEN",
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "GOOGLE_REFRESH_TOKEN",
 )
 
 
@@ -162,9 +237,19 @@ def _check(section: str, key: str, value: Any) -> Any:
         raise SettingsError("[owner_only] reply_style should be like_me or plain.")
     if section == "desktop" and key == "backend" and value not in ("auto", "hyprland", "gnome", "kde", "x11", "windows"):
         raise SettingsError("[desktop] backend should be auto, hyprland, gnome, kde, x11 or windows.")
+    if section == "review" and key == "weekly" and value:
+        parts = str(value).split()
+        if len(parts) != 2 or parts[0][:3].lower() not in DAYS:
+            raise SettingsError("[review] weekly should look like Sun 19:00.")
+        _parse_hhmm(parts[1], "[review] weekly")
+    if section == "chess" and key == "level" and not 1 <= value <= 20:
+        raise SettingsError("[chess] level should be 1 to 20.")
     if section == "brief" and value:
         _parse_hhmm(value, f"[brief] {key}")
     return value
+
+
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
 def _parse_hhmm(text: str, label: str) -> tuple[int, int]:

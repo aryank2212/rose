@@ -77,7 +77,20 @@ def make_app(hub: "MessagingHub", ig_app_secret: str = "", ig_verify_token: str 
     app.router.add_post("/gowa", gowa)
     app.router.add_get("/instagram", ig_verify)
     app.router.add_post("/instagram", ig_event)
+    async def ambient(request: web.Request) -> web.Response:
+        page = hub.ctx.extras.get("ambient_page")
+        if not page:
+            return web.Response(status=404, text="The ambient skill isn't running.")
+        return web.Response(text=page, content_type="text/html")
+
+    async def ambient_json(request: web.Request) -> web.Response:
+        fn = hub.ctx.extras.get("ambient_data")
+        data = await fn() if fn else {}
+        return web.json_response(data)
+
     app.router.add_get("/bridge", bridge)
+    app.router.add_get("/ambient", ambient)
+    app.router.add_get("/ambient.json", ambient_json)
     return app
 
 

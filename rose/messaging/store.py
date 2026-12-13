@@ -160,6 +160,14 @@ class Store:
         ).fetchall()
         return [_msg(r) for r in reversed(rows)]
 
+    def search_text(self, words: list[str], limit: int = 5) -> list[sqlite3.Row]:
+        """Messages containing any of the words, newest first."""
+        if not words:
+            return []
+        where = " or ".join("lower(text) like ?" for _ in words)
+        return list(self._x(f"select app, handle, direction, text, at from messages where {where} "  # noqa: S608
+                            "order by at desc limit ?", tuple(f"%{w.lower()}%" for w in words) + (limit,)))
+
     def sent_by_me(self, app: str, handle: str, limit: int = 200) -> list[str]:
         rows = self._x(
             "SELECT text FROM messages WHERE app=? AND handle=? AND direction='out' ORDER BY at DESC LIMIT ?",

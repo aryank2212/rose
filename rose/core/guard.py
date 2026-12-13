@@ -36,6 +36,7 @@ class Action:
 ASK_KINDS = {
     "install", "uninstall", "delete", "sudo", "send_message", "buy", "restart_service",
     "power", "shell", "auto_send", "write_file_outside_home", "agent", "camera",
+    "move_files", "post", "calendar_change", "email_draft", "apply_code", "record_call",
 }
 
 # Shell commands that are always asked about.

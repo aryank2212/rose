@@ -13,6 +13,12 @@ What changed from CLOVE, on purpose:
 * "Wake up" turns hearing and speaking back on together and says so.
 * Notifications never interrupt; they are offered at the next pause.
 * What you say must be English. Hinglish gets a polite "say that in English".
+* "No, I meant tomorrow" right after a request corrects it instead of
+  starting over.
+* Saying "Rose" across the room turns music down while she listens, and
+  quiet, far-away speech is brought up before it's transcribed.
+* Guest mode: a friend's voice gets music, weather and space facts, and
+  nothing that touches your messages, files or accounts.
 """
 
 from __future__ import annotations
@@ -22,17 +28,20 @@ import logging
 import time
 from typing import Awaitable, Callable
 
+import re
+
 import numpy as np
 
 from ..brain.base import BrainError, Conversation
 from ..core.context import Context
 from ..core.english import is_english
 from ..core.state import Mode
+from ..core.tools import ToolView
 from .notices import Notice, NoticeBoard
 from .speaker import VoiceID
 from .stt import Transcriber, has_phrase, normalize, split_wake
 from .tts import SpeechOut
-from .vad import Segmenter, rms
+from .vad import Segmenter, normalise, rms
 
 log = logging.getLogger("rose.voice")
 
@@ -43,6 +52,12 @@ ALLOW_WORDS = {"allow", "allow it", "yes allow", "yes allow it", "approve", "do 
                "yes please", "send it", "yes send it", "sure"}
 DENY_WORDS = {"deny", "deny it", "dont", "don't", "no", "no dont", "cancel it"}
 MUTE_EXTRA = {"mute", "go silent", "be silent", "stop listening"}
+CORRECTION = re.compile(r"^(no[, ]+|nah[, ]+)?(i meant|i mean|i said|actually|not that[, ]*|sorry[, ]+i meant|make that|"
+                        r"change that to|instead)\b[ ,:]*", re.IGNORECASE)
+CORRECTION_WINDOW = 30.0
+GUEST_SYSTEM = ("You are Rose, a friendly voice assistant on {owner}'s laptop, talking to a guest{name}. Speak plain "
+                "English in short sentences. You can only use the tools you're given. You can't see or do anything with "
+                "{owner}'s messages, files, accounts or settings, and you say so kindly if asked.")
 
 
 class VoiceLoop:
@@ -81,8 +96,18 @@ class VoiceLoop:
         self._loud_while_speaking = 0
         self._awaiting_notices = False
         self.greeting = f"Yes, {ctx.owner}?"
+        self.far_field = bool(v.get("far_field", True))
+        if self.far_field:
+            self.seg.min_level = min(self.seg.min_level, 0.004)
+        self.duck_to = int(v.get("duck_music_to", 0) or 0)
+        self._ducked_from: int | None = None
+        self.last_request = ""
+        self.last_request_at = -1e9
+        self._guest_chat: Conversation | None = None
 
         ctx.bus.on("notice", self._on_notice)
+        ctx.bus.on("stop", self._on_stop)
+        ctx.bus.on("offer.answer", self._on_offer_answer)
 
     # -- helpers --------------------------------------------------------------
     @property
@@ -101,6 +126,42 @@ class VoiceLoop:
         )
         if self.state.mode is Mode.ASLEEP and event.get("priority") == "high":
             await self.pause_point()
+
+    async def _on_stop(self, event) -> None:  # noqa: ANN001
+        if self.state.mode in (Mode.SPEAKING, Mode.THINKING):
+            self.interrupt()
+
+    async def _on_offer_answer(self, event) -> None:  # noqa: ANN001
+        # A gesture can only take up Rose's own offer to read messages, never an Allow.
+        if self._awaiting_notices and event.get("yes"):
+            self._awaiting_notices = False
+            for line in self.notices.read_out():
+                await self.say(line)
+            self._listen_again()
+
+    # -- music ducking ------------------------------------------------------------
+    async def _duck(self) -> None:
+        d = self.ctx.desktop
+        if not self.duck_to or d is None or self._ducked_from is not None or not hasattr(d, "volume_now"):
+            return
+        try:
+            from ..desktop.extras import volume_number
+
+            now = volume_number(await d.volume_now())
+            if now is not None and now > self.duck_to:
+                self._ducked_from = now
+                await d.set_volume(self.duck_to)
+        except Exception:  # noqa: BLE001
+            log.debug("Ducking failed", exc_info=True)
+
+    async def _unduck(self) -> None:
+        if self._ducked_from is None or self.ctx.desktop is None:
+            return
+        level, self._ducked_from = self._ducked_from, None
+        try:
+            await self.ctx.desktop.set_volume(level)
+        except Exception:  # noqa: BLE001
+            log.debug("Restoring volume failed", exc_info=True)
 
     async def say(self, text: str) -> None:
         if not self.state.may_speak:
@@ -147,6 +208,7 @@ class VoiceLoop:
         ):
             self.state.to(Mode.ASLEEP, "follow-up over")
             self.ctx.show("asleep", "")
+            self._spawn(self._unduck())
             self._spawn(self.pause_point())
 
     def _spawn(self, coro: Awaitable[None]) -> None:
@@ -158,6 +220,7 @@ class VoiceLoop:
         self.speech.stop()
         if self._task and not self._task.done():
             self._task.cancel()
+        self.ctx.bus.emit_soon("speech.stopped")
         if self.state.mode is not Mode.MUTED:
             self.state.to(Mode.LISTENING, "barge-in")
             self.deadline = self.clock() + self.follow_up
@@ -195,13 +258,18 @@ class VoiceLoop:
             elif said in STOP_WORDS:
                 self.interrupt()
             return
+        if self.far_field:
+            audio = normalise(audio)
         text = await self.stt.transcribe(audio)
         if not text:
             return
-        if self.voice_id and not self.voice_id.is_owner(audio):
-            log.info("Ignored a voice that isn't yours")
-            return
         woke, rest = split_wake(text, self.wake_word)
+        if self.voice_id and not self.voice_id.is_owner(audio):
+            if self.ctx.extras.get("guest_mode"):
+                await self.guest_command(rest if woke and rest else text, self.voice_id.identify(audio))
+            else:
+                log.info("Ignored a voice that isn't yours")
+            return
         await self.command(rest if woke and rest else text)
 
     async def _while_muted(self, audio: np.ndarray) -> None:
@@ -225,17 +293,32 @@ class VoiceLoop:
             self._task.cancel()
         await self.speech.say(f"Muted. Say {self.unmute_phrase} when you need me.")
         self.state.mute("mute yourself")
+        await self._unduck()
         self.seg.reset()
         self.ctx.show("muted", "")
 
     async def _while_asleep(self, audio: np.ndarray) -> None:
+        if self.far_field:
+            audio = normalise(audio)
         quick = await self.quick_stt.transcribe(audio)
         woke, rest = split_wake(quick, self.wake_word)
         if not woke:
             return
         if self.voice_id and not self.voice_id.is_owner(audio):
+            if self.ctx.extras.get("guest_mode"):
+                full = await self.stt.transcribe(audio)
+                woke2, rest2 = split_wake(full, self.wake_word)
+                name = self.voice_id.identify(audio)
+                if woke2 and rest2:
+                    await self.guest_command(rest2, name)
+                else:
+                    self.state.to(Mode.LISTENING, "guest wake word")
+                    await self.say(f"Hi{' ' + name.title() if name else ''}, what can I do?")
+                    self._listen_again()
+                return
             log.info("Wake word in a voice that isn't yours; ignored")
             return
+        await self._duck()
         if len(rest.split()) >= 2:
             # "Rose, open Firefox": get the command right with the better model.
             full = await self.stt.transcribe(audio)
@@ -273,6 +356,7 @@ class VoiceLoop:
             return
         if said in SLEEP_WORDS:
             await self.say("Okay.")
+            await self._unduck()
             self.state.to(Mode.ASLEEP, "you said that's all")
             self.ctx.show("asleep", "")
             return
@@ -292,6 +376,7 @@ class VoiceLoop:
             await self.say("Sorry, please say that in English.")
             self._listen_again()
             return
+        text = self.apply_correction(text)
 
         async with self._lock:
             self._task = asyncio.current_task()
@@ -309,6 +394,53 @@ class VoiceLoop:
             except Exception:  # noqa: BLE001
                 log.exception("Answer failed")
                 await self.say("Something went wrong on my side. Please try again.")
+            finally:
+                self._task = None
+            self._listen_again()
+
+    def apply_correction(self, text: str) -> str:
+        """Turn "no, I meant Friday" into a fix of the request just before it."""
+        now = self.clock()
+        m = CORRECTION.match(text.strip())
+        if m and self.last_request and now - self.last_request_at <= CORRECTION_WINDOW:
+            fix = text.strip()[m.end():].strip()
+            if fix:
+                text = (f'Correction to my last request ("{self.last_request}"): {fix}. If you already did '
+                        "something for the last request that this changes, put it right first.")
+                self.last_request_at = now
+                return text
+        self.last_request, self.last_request_at = text, now
+        return text
+
+    async def guest_command(self, text: str, name: str = "") -> None:
+        """A guest's request: English only, and only the guest tools exist."""
+        text = text.strip()
+        if not text:
+            return
+        self.ctx.show("you", f"(guest) {text}")
+        if normalize(text) in STOP_WORDS:
+            self.interrupt()
+            return
+        if not is_english(text):
+            await self.say("Sorry, please say that in English.")
+            self._listen_again()
+            return
+        if self._guest_chat is None:
+            allowed = {str(t) for t in self.ctx.settings.get("voice", "guest_tools")}
+            self._guest_chat = Conversation(
+                self.conversation.brain, ToolView(self.ctx.tools, allowed),  # type: ignore[arg-type]
+                GUEST_SYSTEM.format(owner=self.ctx.owner, name=f" called {name.title()}" if name else ""))
+        async with self._lock:
+            self._task = asyncio.current_task()
+            self.state.to(Mode.THINKING, "guest question")
+            try:
+                await self._guest_chat.ask(text, on_sentence=self._speak_sentence)
+                await self._drain()
+            except asyncio.CancelledError:
+                return
+            except Exception:  # noqa: BLE001
+                log.exception("Guest answer failed")
+                await self.say("Sorry, I couldn't do that.")
             finally:
                 self._task = None
             self._listen_again()

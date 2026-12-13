@@ -167,7 +167,7 @@ class MessagingHub:
             c = self.remember(app, handle, name=name)
         self.store.add_message(app, handle, "in", text, at=at, external_id=external_id)
         await self.ctx.bus.emit("notice", text=text, sender=c.label, app=app.capitalize(), kind="message")
-        await self.ctx.bus.emit("message.received", contact=c.label, app=app, text=text)
+        await self.ctx.bus.emit("message.received", contact=c.label, app=app, handle=handle, text=text)
         if self.auto_texter_allows(c):
             await self._auto_reply(c)
 

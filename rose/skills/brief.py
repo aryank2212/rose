@@ -86,6 +86,10 @@ class Brief(Skill):
             line += f", with a {rain} percent chance of rain"
         return line + "."
 
+    @tool("weather_now", "The weather right now and today's high and low.")
+    async def weather_now(self) -> str:
+        return await self.weather() or "I couldn't get the weather right now."
+
     async def build(self, which: str) -> str:
         owner = self.ctx.owner
         parts = [f"Good morning, {owner}." if which == "morning" else f"Here's your night wrap, {owner}."]
@@ -113,6 +117,12 @@ class Brief(Skill):
             parts.append(status if "Down:" in status else f"{self.ctx.settings.get('homelab', 'host')} is healthy.")
         if which == "night" and tools.get("screen_time"):
             parts.append(await tools.call("screen_time", {}))
+        if which == "morning" and tools.get("space_fact"):
+            parts.append("Space fact: " + await tools.call("space_fact", {}))
+        if which == "morning" and tools.get("habits_today"):
+            h = await tools.call("habits_today", {})
+            if h and not h.startswith("You don't"):
+                parts.append(h)
         return " ".join(parts)
 
     @tool("daily_brief", "The morning brief (or the night wrap after 6pm): weather, messages, reminders, homelab.")

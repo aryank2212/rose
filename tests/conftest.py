@@ -82,13 +82,22 @@ class FakeDesktop(Desktop):
         return self.front
 
     async def set_volume(self, level: int | None = None, change: int | None = None) -> str:
+        if level is None and change is None:
+            return await self.volume_now()  # a plain read, like the real desktops
         self.done.append(("volume", level, change))
-        return f"Volume {level}."
+        if level is not None:
+            self.level = level
+        return f"Volume {level}%."
+
+    async def volume_now(self) -> str:
+        return f"Volume {getattr(self, 'level', 50)}%."
 
     async def toggle_mute(self) -> str:
         return "Muted."
 
     async def set_brightness(self, level: int | None = None, change: int | None = None) -> str:
+        if level is None and change is None:
+            return "Brightness 70%."
         self.done.append(("brightness", level, change))
         return f"Brightness {level}."
 

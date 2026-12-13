@@ -18,6 +18,17 @@ def rms(frame: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(frame)))) if frame.size else 0.0
 
 
+def normalise(audio: np.ndarray, target_peak: float = 0.9, max_gain: float = 8.0) -> np.ndarray:
+    """Bring quiet, far-away speech up to a steady level before transcribing."""
+    if not audio.size:
+        return audio
+    peak = float(np.max(np.abs(audio)))
+    if peak <= 0:
+        return audio
+    gain = min(max_gain, target_peak / peak)
+    return audio if gain <= 1.05 else np.clip(audio * gain, -1.0, 1.0)
+
+
 @dataclass
 class Segmenter:
     """Feed frames; get whole utterances back."""

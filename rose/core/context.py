@@ -14,6 +14,7 @@ from .guard import Guard
 from .settings import Settings
 from .state import VoiceState
 from .tools import ToolBox
+from .undo import UndoLog
 
 if TYPE_CHECKING:
     from ..brain.base import Brain
@@ -50,6 +51,7 @@ class Context:
     _speak: SpeakFn | None = None
     _show: ShowFn | None = None
     extras: dict[str, Any] = field(default_factory=dict)
+    undo: UndoLog = field(default_factory=UndoLog)
 
     def __post_init__(self) -> None:
         if self.guard is None:
@@ -82,6 +84,20 @@ class Context:
                 self._show(kind, text)
             except Exception:  # noqa: BLE001
                 log.exception("Screen update failed")
+
+    async def notice(self, text: str, priority: str = "normal", kind: str = "system") -> None:
+        await self.bus.emit("notice", text=text, priority=priority, kind=kind)
+
+    def task(self, coro) -> asyncio.Task:  # noqa: ANN001
+        """Start background work that logs its own failure instead of vanishing."""
+        t = asyncio.get_running_loop().create_task(coro)
+
+        def done(task: asyncio.Task) -> None:
+            if not task.cancelled() and task.exception():
+                log.error("Background task failed", exc_info=task.exception())
+
+        t.add_done_callback(done)
+        return t
 
     def later(self, seconds: float, text: str) -> asyncio.Task[None]:
         async def run() -> None:
