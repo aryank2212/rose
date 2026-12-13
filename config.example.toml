@@ -1,0 +1,126 @@
+# Rose settings. Edit freely; Rose checks every value when she starts.
+
+[owner]
+# What Rose calls you.
+name = "Aryan"
+
+[voice]
+# The word that wakes Rose.
+wake_word = "rose"
+# English-only Whisper model (tiny.en, base.en, small.en).
+stt_model = "base.en"
+# English Piper voice.
+tts_voice = "en_US-amy-medium"
+# How long Rose keeps listening after answering.
+follow_up_seconds = 8.0
+# Stop speaking when you start talking.
+barge_in = true
+# Seconds before the backup voice reads a reply aloud.
+silence_fallback_seconds = 2.0
+# Only obey your enrolled voice.
+speaker_check = true
+# How close a voice must be to yours (0 to 1).
+speaker_threshold = 0.72
+# Microphone name or index. Empty means the system default.
+mic_device = ""
+# Speaker name or index. Empty means the system default.
+speaker_device = ""
+# Phrase that mutes Rose.
+mute_phrase = "mute yourself"
+# Phrase that unmutes Rose.
+unmute_phrase = "wake up"
+
+[brain]
+# gemini or ollama.
+provider = "gemini"
+# Gemini model for conversation.
+gemini_model = "gemini-2.5-flash"
+# Local model when provider is ollama.
+ollama_model = "qwen2.5:7b"
+# Ollama address.
+ollama_url = "http://127.0.0.1:11434"
+# Creativity of replies.
+temperature = 0.6
+
+[messaging]
+# Your GOWA WhatsApp bridge.
+gowa_url = "http://127.0.0.1:3000"
+# Use WhatsApp Web in Chrome if GOWA fails.
+whatsapp_web_backup = true
+# Port the Rose browser extension connects to.
+bridge_port = 8766
+# Use the Instagram messaging API.
+instagram_enabled = true
+# Instagram Graph API version.
+instagram_api_version = "v21.0"
+# People whose messages come first.
+important_contacts = []
+# Added to WhatsApp numbers written without one.
+country_code = "91"
+
+[owner_only]
+# Let Rose reply to messages on her own. Owner-only.
+auto_texter = false
+# Who the auto-texter may answer. Empty means nobody.
+auto_texter_contacts = []
+# Allow Rose to use the webcam. Owner-only.
+webcam = false
+# like_me (write as you) or plain. Owner-only.
+reply_style = "like_me"
+
+[desktop]
+# auto, hyprland, gnome, kde, x11, windows.
+backend = "auto"
+
+[homelab]
+# SSH host of your homelab.
+host = "anton"
+# SSH user. Empty uses your SSH config.
+ssh_user = ""
+# Containers Rose watches. Empty means all running ones.
+containers = []
+# systemd services or containers that run your tunnels.
+tunnels = []
+# Command on the host that prints the last Immich backup time.
+immich_backup_cmd = ""
+# How often Rose checks the homelab.
+watch_minutes = 5
+
+[space]
+# Where you watch the sky from.
+place = "Delhi"
+# Latitude.
+latitude = 28.6139
+# Longitude.
+longitude = 77.209
+
+[focus]
+# Window titles closed during focus.
+blocked = ["youtube", "instagram", "reddit", "x.com", "netflix"]
+
+[phone]
+# Send approvals and summaries to Telegram.
+telegram_enabled = false
+# Your own Telegram chat id. Only this chat is obeyed.
+telegram_owner_chat_id = ""
+
+[agent]
+# Coding agent to hand work to.
+command = "claude"
+# Arguments before the task text.
+args = ["-p"]
+
+[rewind]
+# Keep a private log of what you worked on.
+enabled = true
+# How often the log notes the active window.
+sample_seconds = 30
+# Days of history kept.
+keep_days = 30
+
+[brief]
+# Time of the morning brief (HH:MM), empty to turn off.
+morning = "08:30"
+# Time of the night wrap-up (HH:MM), empty to turn off.
+night = "23:00"
+

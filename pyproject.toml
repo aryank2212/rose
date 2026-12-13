@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rose-assistant"
+version = "0.1.0"
+description = "Rose: a fast, English-only voice assistant for Linux and Windows"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "httpx>=0.27",
+    "aiohttp>=3.9",
+    "sounddevice>=0.4.6",
+    "faster-whisper>=1.0",
+    "piper-tts>=1.2",
+    "google-genai>=1.0",
+    "pillow>=10",
+]
+
+[project.optional-dependencies]
+voiceid = ["resemblyzer>=0.1.4"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+rose = "rose.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["rose*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

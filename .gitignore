@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+# Never commit keys or personal data
+secrets.env
+*.env
+!secrets.env.example
+settings.toml
+*.sqlite3
+voiceprint.npy
+bridge_code
+.rose-agent.log
