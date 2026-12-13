@@ -137,6 +137,78 @@ waits for your Allow. Everything Rose does is written to an activity log.
 Some features need an optional package. `rose check` lists which are missing,
 and `pip install "rose[all]"` installs them all.
 
+## New in 0.3: the Iron Man set
+
+Fifty features inspired by the suit's assistant. Anything that sends, posts, installs, restarts,
+commits or runs code Rose wrote still waits for your Allow.
+
+**Suit and HUD**
+- Holographic HUD: see-through overlay with rings for CPU, GPU, battery, weather, time and running jobs ("Rose, show the HUD").
+- Boot sequence: "All systems online" plus a short roll call when Rose starts.
+- Welcome back: one line on what happened while you were away.
+- Mission clock: big deadline countdowns on the notch and the HUD.
+- Phone HUD: your phone shows the HUD on home Wi-Fi (owner-only switch `phone_hud`, keyed link, read-only).
+- Suit sounds: chimes for listening, done, warning and error.
+- Personality dial: wit, formality and chattiness, by voice, with presets like "Jarvis".
+- Easter eggs: hidden lines and real science quotes when you finish something big.
+
+**Protocols and agents**
+- Protocols: named step lists with a spoken countdown and "abort"; risky steps still ask.
+- Full diagnostic: laptop, anton and the network, read out worst first.
+- Agent squad: several jobs at once, each with a progress bar.
+- Skill forge: Rose writes a new skill; it installs only on Allow.
+- Self-upgrade: checks this repo for a new version and updates only on Allow.
+
+**Security** (watch and report only; nothing is blocked or changed)
+- Threat board: failed SSH logins, new open ports and odd traffic on anton.
+- Network radar: devices on your Wi-Fi, with a heads-up when an unknown one joins.
+- Link and file scanner: abuse.ch lists plus local checks; only a file's hash leaves the laptop.
+- Scam shield: flags likely scam messages and emails Rose already receives.
+- Intruder alert: a wrong password while you're away pings your Telegram; a photo only with both owner switches on.
+- Walk-away lock: locks the laptop when your phone's Bluetooth drops out.
+- Emergency phrase: sends your location to your chosen contact after a single yes.
+
+**Make and think**
+- Holo workbench: spin, zoom and explode a 3D model (STL, OBJ, GLB) by voice.
+- Blueprint mode: draws a diagram as you talk.
+- Idea board: a live mind map.
+- Knowledge graph: your projects, notes and ideas as a map you can ask about.
+- Run the numbers: Rose writes a quick calculation, you Allow it, it runs in a sandbox and can graph.
+- Voice charts: "plot my GPU temperature this week", "graph my spending".
+- Deck forge: a spoken outline becomes a slide deck (.pptx or HTML).
+- Prototype maker: a landing page built and opened locally; never published.
+- File finder: find files by meaning, not only by name.
+
+**Space**
+- Orbit simulator: a live 3D solar system on real orbits.
+- Launch control: ISRO and SpaceX countdowns and alerts.
+- Satellites overhead: what's above you now, on a sky map.
+- News radar: spoken headlines on space, AI and chess (also in the morning brief).
+
+**Desktop and home**
+- Window choreography: arrange windows by voice and save layouts.
+- Smart home link: lights, fans and plugs through Home Assistant on anton.
+- Sound sense: notices the doorbell, cooker whistle or an alarm, offline.
+- Clap wake: a double clap wakes Rose (off until you turn it on).
+- Live captions: English captions over any video or call.
+- Screen OCR: copy text from anything on screen.
+- Translator lens: foreign text on screen shown in English; the voice stays English.
+- Battery forecast: time left, the heaviest apps, and a power saver.
+- Power bill: this month's electricity estimate for anton and the laptop.
+- Body breaks: water, posture and eye breaks around focus blocks.
+- Price watch: price-drop alerts; Rose never buys.
+
+**Developer and homelab**
+- Project scaffolder: folders, venv and git in one line.
+- CI announcer: GitHub build pass or fail, and why.
+- Commit writer: commit messages and release notes; commits only on Allow, never pushes.
+- Docker deck: container status and restarts on anton; restarts only on Allow.
+- Log detective: reads anton's logs and explains the likely cause.
+- Backup guardian: a daily check that your backups ran.
+
+Optional extras for some of these: `pip install "rose-assistant[iron]"` (psutil, ephem, matplotlib,
+python-pptx, pytesseract, opencv-python). Each feature tells you what it's missing.
+
 ## Your own skills
 
 Drop a Python file into `~/.config/rose/skills` (Windows:

@@ -177,6 +177,12 @@ class Notch:
         try:
             while True:
                 kind, text = self.q.get_nowait()
+                if kind == "__call__":
+                    try:
+                        text(self.root)  # a skill's window code, run in the Tk thread
+                    except Exception:  # noqa: BLE001
+                        log.exception("A window job failed")
+                    continue
                 self._apply(kind, text)
         except queue.Empty:
             pass
@@ -201,6 +207,10 @@ class Notch:
             self.line.config(text=text[:900], fg="#e0e0e0", font=("DejaVu Sans Mono", 12) if mono else ("Sans", 10))
         elif kind == "camera":
             self.cam.config(text="● camera" if text == "on" else "")
+        elif kind == "badge":
+            self.streak.config(text=text[:24])
+        elif kind in ("alert", "warning"):
+            self.line.config(text=text[:600], fg="#ef9a9a", font=("Sans", 10))
         elif kind == "ask":
             action_id, _, summary = text.partition("\t")
             self.asks.append((action_id, summary))
@@ -208,7 +218,14 @@ class Notch:
         elif kind == "ask_closed":
             self.asks = [a for a in self.asks if a[0] != text]
             self._show_ask()
+        elif text and not kind.startswith("_") and kind not in ("auto-sent",):
+            # Any other panel a skill shows: plain text on the line.
+            self.line.config(text=text[:900], fg="#e0e0e0", font=("Sans", 10))
         self._place()
+
+    def call(self, fn) -> None:  # noqa: ANN001
+        """Run fn(root) in the Tk thread. Skills use it for their own windows."""
+        self.q.put(("__call__", fn))
 
     def _show_ask(self) -> None:
         if self.asks:

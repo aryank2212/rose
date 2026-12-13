@@ -83,6 +83,11 @@ SCHEMA: dict[str, dict[str, tuple[type | tuple[type, ...], Any, str]]] = {
         "gestures": (bool, False, "Hand gestures through the webcam (needs webcam on too). Owner-only."),
         "clipboard_history": (bool, True, "Remember what you copy, on this laptop only. Owner-only."),
         "meeting_notes": (bool, True, "Allow Rose to record calls for notes when you ask. Owner-only."),
+        "phone_hud": (bool, False, "Show Rose's HUD to your phone on your home Wi-Fi (read-only, needs the link "
+                                   "with its key). Owner-only."),
+        "intruder_photo": (bool, False, "Take a webcam photo on a wrong password while you're away (needs webcam on "
+                                        "too). Owner-only."),
+        "emergency_contact": (str, "", "Telegram chat id your emergency phrase sends your location to. Owner-only."),
     },
     "desktop": {
         "backend": (str, "auto", "auto, hyprland, gnome, kde, x11, windows."),
@@ -200,6 +205,8 @@ SECRET_NAMES = (
     "GOOGLE_CLIENT_ID",
     "GOOGLE_CLIENT_SECRET",
     "GOOGLE_REFRESH_TOKEN",
+    "ABUSECH_AUTH_KEY",
+    "HOME_ASSISTANT_TOKEN",
 )
 
 
@@ -261,6 +268,29 @@ def _parse_hhmm(text: str, label: str) -> tuple[int, int]:
         return h, m
     except ValueError:
         raise SettingsError(f"{label} should look like 08:30.") from None
+
+
+def _merge_extra_schema() -> None:
+    """Add the settings sections that feature modules declare in rose/core/schema/*.py.
+
+    Each module has ``SCHEMA = {section: {key: (type, default, help)}}``. They may add
+    new sections or new keys, but never change an existing key or the owner-only section.
+    """
+    import importlib
+    import pkgutil
+
+    from . import schema as pkg
+
+    for info in sorted(pkgutil.iter_modules(pkg.__path__), key=lambda i: i.name):
+        mod = importlib.import_module(f"{pkg.__name__}.{info.name}")
+        for section, keys in getattr(mod, "SCHEMA", {}).items():
+            if section == OWNER_ONLY_SECTION:
+                raise SettingsError(f"{info.name} may not add owner-only settings")
+            target = SCHEMA.setdefault(section, {})
+            for key, spec in keys.items():
+                if key in target and target[key] != spec:
+                    raise SettingsError(f"{info.name} tries to change {section}.{key}")
+                target[key] = spec
 
 
 def defaults() -> dict[str, dict[str, Any]]:
@@ -395,3 +425,6 @@ def dump_toml(values: dict[str, dict[str, Any]]) -> str:
 
 def hhmm(text: str) -> tuple[int, int]:
     return _parse_hhmm(text, "time")
+
+
+_merge_extra_schema()

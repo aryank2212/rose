@@ -55,6 +55,8 @@ _NEVER_SHELL = re.compile(
 
 
 def classify(action: Action) -> Risk:
+    if action.kind == "shell" and action.details.get("code"):
+        return Risk.ASK  # code Rose wrote herself always waits for your Allow
     if action.kind == "shell":
         cmd = str(action.details.get("command", ""))
         if _NEVER_SHELL.search(cmd):

@@ -65,6 +65,7 @@ class EmailTriage(Skill):
         self.google = Google(ctx.settings)
         self.last: list[dict] = []
         self.draft: dict | None = None
+        self._announced: set[str] = set()
 
     def _on(self) -> str | None:
         if not self.ctx.settings.get("google", "gmail"):
@@ -82,6 +83,10 @@ class EmailTriage(Skill):
             snippet = full.get("snippet", "")
             out.append({"id": m["id"], "thread": full.get("threadId"), "headers": heads, "snippet": snippet,
                         "group": sort_mail(heads, snippet)})
+            if m["id"] not in self._announced:
+                self._announced.add(m["id"])
+                await self.ctx.bus.emit("email.received", source="email", sender=sender_name(heads.get("From", "")),
+                                        subject=heads.get("Subject", ""), snippet=snippet)
         return out
 
     @tool("check_email", "Sort the owner's unread Gmail and say what's important.")

@@ -79,6 +79,12 @@ gestures = false
 clipboard_history = true
 # Allow Rose to record calls for notes when you ask. Owner-only.
 meeting_notes = true
+# Show Rose's HUD to your phone on your home Wi-Fi (read-only, needs the link with its key). Owner-only.
+phone_hud = false
+# Take a webcam photo on a wrong password while you're away (needs webcam on too). Owner-only.
+intruder_photo = false
+# Telegram chat id your emergency phrase sends your location to. Owner-only.
+emergency_contact = ""
 
 [desktop]
 # auto, hyprland, gnome, kde, x11, windows.
@@ -229,3 +235,345 @@ code_folders = ["~/code", "~/projects", "~/src"]
 morning = "08:30"
 # Time of the night wrap-up (HH:MM), empty to turn off.
 night = "23:00"
+
+[hud]
+# Say 'All systems online' and a short roll call when Rose starts.
+boot_sequence = true
+# Minutes without a voice command before Rose says welcome back.
+away_minutes = 45
+# Say one line on what happened while you were away.
+welcome_back = true
+# How solid the HUD overlay is, from 0.3 (faint) to 1.0 (solid).
+alpha = 0.85
+# How often the HUD page state is refreshed, in seconds.
+refresh_seconds = 2.0
+# Show the nearest mission countdown on the notch badge.
+mission_badge = true
+
+[protocols]
+# Seconds of spoken countdown before a protocol starts (0 to skip).
+countdown = 3
+# Seconds to wait between protocol steps.
+step_pause = 0.4
+# App the built-in focus protocol opens (empty skips that step).
+focus_app = ""
+
+[suit_sounds]
+# Play short chimes when Rose starts listening, finishes a job, warns or hits an error.
+on = true
+# Chime volume from 0 to 1.
+volume = 0.25
+
+[squad]
+# How many squad jobs run at the same time.
+max_jobs = 4
+# Seconds before one squad job is given up.
+job_timeout = 120
+
+[threat]
+# Watch the homelab for failed SSH logins, new open ports and odd traffic.
+watch = true
+# How often (and how far back) the threat board checks the homelab.
+minutes = 10
+# Failed SSH logins in one check that earn a normal notice.
+failed_logins_notice = 5
+# Failed SSH logins in one check that earn an urgent notice.
+failed_logins_high = 20
+# Flag traffic this many times above its recent average.
+traffic_factor = 5.0
+
+[radar]
+# Look for new devices on the Wi-Fi in the background.
+watch = true
+# How often the network radar looks at the neighbour table.
+minutes = 5
+# Linux only: ping the local /24 before reading the table (finds quiet devices).
+active_sweep = false
+# How many pings run at once during an active sweep.
+sweep_concurrency = 32
+
+[scanner]
+# Ask abuse.ch (URLhaus, MalwareBazaar) about links and file hashes.
+online = true
+# Send a link's ?query part to URLhaus too (off keeps tokens private).
+send_query = false
+# Heuristic score at which a link or file is called risky.
+risk_threshold = 3
+
+[scam]
+# Check incoming messages Rose already receives for scam signs.
+watch = true
+# Scam score at which Rose warns you about a message.
+threshold = 5
+
+[intruder]
+# Ping your phone on Telegram when someone types a wrong password on this laptop.
+on = true
+# Only count wrong passwords while the screen is locked.
+only_when_locked = true
+# At most one alert this often; extra tries are counted in the next one.
+cooldown_seconds = 60
+
+[walkaway]
+# Lock the laptop when your phone's Bluetooth goes out of range.
+on = false
+# Bluetooth address of your phone, like AA:BB:CC:DD:EE:FF. Empty means off.
+phone_mac = ""
+# How long the phone may be missing before the laptop locks.
+grace_seconds = 20
+# Treat the phone as gone when its signal is weaker than this (like -80). 0 ignores signal strength and only uses whether it is connected.
+min_rssi = 0
+# How often Rose checks for the phone.
+poll_seconds = 5
+
+[emergency]
+# Saying exactly this asks to send your location to your emergency contact (one yes needed).
+phrase = "red alert protocol"
+# Send this place instead of looking up your location (an address, or lat,lon).
+fixed_place = ""
+
+[sound_sense]
+# Listen for the cooker whistle, alarm beeps and the doorbell. Runs on this laptop only; no sound is ever saved or sent.
+on = true
+# Which sounds to notice: whistle, alarm, doorbell.
+kinds = ["whistle", "alarm", "doorbell"]
+# Seconds before the same kind of sound is announced again.
+cooldown_seconds = 120
+
+[clap_wake]
+# Wake Rose with a double clap (off unless you switch it on).
+on = false
+# How easily a clap counts, 1 (needs a loud clap) to 10 (a light clap).
+sensitivity = 5
+
+[personality]
+# Let the personality dial shape how Rose talks.
+on = true
+# Starting wit level, 0 to 10.
+wit = 4
+# Starting formality level, 0 to 10.
+formality = 4
+# Starting chattiness level, 0 to 10.
+chattiness = 4
+
+[captions]
+# Turn speech in other languages into English captions (uses a multilingual Whisper model). Off: English speech only, with the English-only model.
+translate = true
+# Whisper model used when translating (tiny, base, small).
+model = "base"
+# Seconds of sound per caption, 3 to 5.
+chunk_seconds = 4
+# Caption text size.
+font_size = 26
+
+[workbench]
+# Folders searched for 3D model files (STL, OBJ, GLB, GLTF) you name by voice.
+search_roots = ["~"]
+# How many folders deep the model search goes.
+max_depth = 4
+# Largest model file the workbench will load, in megabytes.
+max_mb = 30
+
+[blueprint]
+# Where saved blueprints (.mmd and .md) go.
+folder = "~/Documents/Rose/blueprints"
+# Flowchart direction for new blueprints: LR (left to right) or TD (top down).
+direction = "LR"
+
+[knowledge]
+# Folders with your git repos for the knowledge graph.
+folders = ["~/code", "~/projects"]
+# Most items drawn on the knowledge map.
+max_nodes = 300
+# Include Rose's journal, meeting notes and indexed notes in the map.
+include_notes = true
+
+[charts]
+# Record CPU, RAM, GPU temperature, battery and power draw in the background for charts.
+record = true
+# Minutes between metric samples.
+sample_minutes = 5
+# Days of metric samples to keep.
+keep_days = 30
+
+[power]
+# Laptop power draw at full load in watts, used when it can't be measured.
+laptop_watts = 35.0
+# anton's power draw at full load in watts, used when RAPL can't be read.
+anton_watts = 60.0
+# Sample anton's power over ssh along with the other metrics.
+track_anton = true
+# Electricity price per kWh.
+rate_per_kwh = 8.0
+# Currency symbol for the power bill.
+currency = "₹"
+
+[numbers]
+# Longest a calculation may run.
+timeout_seconds = 15
+# Open the chart a calculation makes.
+open_charts = true
+
+[launches]
+# Launch providers to watch (ISRO, SpaceX, Rocket Lab, ...).
+agencies = ["ISRO", "SpaceX"]
+# How long launch times are kept before asking Launch Library again (its free tier allows about 15 requests an hour).
+cache_minutes = 60
+# Tell you 1 hour and 10 minutes before a watched launch.
+alerts = true
+
+[satellites]
+# CelesTrak groups to track (visual = the brightest ones).
+groups = ["visual", "stations"]
+# How long satellite orbits (TLEs) are kept before downloading fresh ones.
+cache_hours = 12
+# Only count satellites at least this many degrees above the horizon.
+min_elevation = 10
+
+[news]
+# Topics for the news radar (space, chess, or any word for Hacker News).
+topics = ["space", "AI", "chess"]
+# Headlines read per topic.
+per_topic = 3
+# How long headlines are kept before fetching again.
+cache_minutes = 20
+
+[layouts]
+# Pixels of space around each window when Rose arranges windows.
+gap = 0
+# Built-in layouts as 'name = arrangement in words'. Saved layouts with the same name win.
+presets = ["code = code on the left two thirds and firefox on the right third", "research = firefox on the left and obsidian on the right"]
+
+[home]
+# Home Assistant address (on your homelab).
+url = "http://anton:8123"
+# Entity ids or words: switching these on or off asks you first (a plug could power anything).
+ask_for = ["heater", "geyser", "iron", "oven", "lock"]
+# Seconds to wait for Home Assistant.
+timeout = 8.0
+
+[translator]
+# How long the English translation stays on screen.
+seconds = 20
+# Read foreign text with the brain's vision first (tesseract often only knows English).
+use_vision = true
+
+[scaffold]
+# Folder where new projects are created.
+root = "~/code"
+# Project kind when you don't say one: python, node, web, fastapi or cli.
+default_kind = "python"
+# Create a .venv for new Python projects.
+make_venv = true
+
+[ci]
+# Repos whose GitHub Actions builds Rose announces, like rose or owner/rose. Empty means the repos listed under [github] repos.
+repos = []
+# How often Rose checks your builds, in minutes.
+minutes = 3
+# Tell you when a build passes or fails.
+announce = true
+# Read the end of a failed job's log and say in a sentence why it failed.
+explain_failures = true
+
+[upgrade]
+# GitHub repo Rose updates from (owner/name).
+repo = "aryank2212/rose"
+# Check once a week for a newer Rose and tell you (never installs by itself).
+weekly_check = true
+
+[forge]
+# Largest skill file the skill forge will keep.
+max_bytes = 40000
+# How many times the forge asks the brain to fix code that failed the safety check.
+repair_tries = 1
+
+[docker_deck]
+# Open the live Docker deck page every time you ask for the deck.
+open_page = false
+# Most containers Rose will restart, stop or start in one go.
+max_per_ask = 10
+# Most log lines Rose shows for one container.
+max_log_lines = 200
+# How long Rose waits for docker on the homelab.
+timeout_seconds = 30
+
+[log_detective]
+# How many hours of logs the log detective reads.
+since_hours = 2
+# Most log lines fetched from the homelab per look.
+max_lines = 300
+# Grouped log lines kept for the explanation (worst first).
+keep_lines = 40
+
+[backup]
+# Backups to check, each 'name|kind|target|max_age_hours'. Kinds: file, dir, command, restic (homelab) and local (this laptop).
+checks = []
+# When the daily backup check runs (local time, like 09:00).
+check_time = "09:00"
+# Check backups once a day and tell you only if one is late or failing.
+daily = true
+# Also check homelab.immich_backup_cmd. Leave off if that command runs a backup instead of printing the last backup time.
+include_immich = false
+# How old the Immich backup may get before it counts as late.
+immich_max_age_hours = 26
+# How long one backup check may take on the homelab.
+timeout_seconds = 60
+
+[decks]
+# Where spoken outlines are saved as slide decks.
+folder = "~/Documents/Rose/decks"
+# auto (PowerPoint when python-pptx is installed, else HTML), pptx or html.
+format = "auto"
+# Open the deck when it's ready.
+open_after = true
+
+[prototypes]
+# Where landing page prototypes are saved.
+folder = "~/Documents/Rose/prototypes"
+# Open the prototype in the browser when it's ready.
+open_after = true
+
+[finder]
+# Folders the file finder indexes on this laptop.
+folders = ["~/Documents", "~/Desktop", "~/Downloads", "~/code"]
+# Most files the file finder indexes.
+max_files = 20000
+# How much of each file (in KB) is indexed.
+max_kb = 20
+# Ask the AI brain for related words for your search (only your words are sent, never file contents).
+expand_query = true
+
+[price]
+# Hour of the day (0 to 23) when watched prices are checked.
+check_hour = 10
+# Seconds to wait for a shop page.
+timeout = 20.0
+
+[breaks]
+# Remind you to rest your eyes, drink water and stretch while you work.
+enabled = true
+# Minutes between eye breaks (the 20-20-20 rule).
+eyes_minutes = 20
+# Minutes between water reminders.
+water_minutes = 60
+# Minutes between posture and stretch reminders.
+posture_minutes = 45
+# Being away this long counts as a break and resets the clocks.
+idle_gap_minutes = 5
+# No break reminders in this time window (HH:MM-HH:MM).
+quiet = "23:00-08:00"
+
+[eggs]
+# Hidden lines and science quotes when you finish something big.
+enabled = true
+# Chance (0 to 1) of a quote after an achievement.
+chance = 0.3
+# Least minutes between two achievement quotes.
+cooldown_minutes = 120
+
+[pages]
+# Port of Rose's own pages (HUD, workbench, maps) on this laptop.
+port = 8766
+# Port your phone uses for the HUD when the owner switch allows it.
+phone_port = 8767

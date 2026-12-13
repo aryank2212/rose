@@ -58,6 +58,7 @@ class Context:
             self.guard = Guard(self.activity)
         if self.tools is None:
             self.tools = ToolBox(self.guard)
+        self.tools.on_fail = lambda name: self.bus.emit_soon("tool.failed", source="tools", name=name)
 
     @property
     def owner(self) -> str:

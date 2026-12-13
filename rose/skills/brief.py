@@ -117,6 +117,14 @@ class Brief(Skill):
             parts.append(status if "Down:" in status else f"{self.ctx.settings.get('homelab', 'host')} is healthy.")
         if which == "night" and tools.get("screen_time"):
             parts.append(await tools.call("screen_time", {}))
+        if which == "morning":
+            for hook in list(self.ctx.extras.get("brief_hooks", {}).values()):
+                try:
+                    line = await asyncio.wait_for(hook(), 10)
+                except Exception:  # noqa: BLE001
+                    line = ""
+                if line:
+                    parts.append(line)
         if which == "morning" and tools.get("space_fact"):
             parts.append("Space fact: " + await tools.call("space_fact", {}))
         if which == "morning" and tools.get("habits_today"):

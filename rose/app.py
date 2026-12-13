@@ -131,6 +131,7 @@ class Rose:
             self.ctx.guard.closed_listeners.append(lambda aid: notch.show("ask_closed", aid))
             # Rose's face follows her state, whoever changed it.
             self.ctx.state.subscribe(lambda change: notch.show(change.after.value, ""))
+            self.ctx.extras["tk_call"] = notch.call
         else:
             self.ctx.set_screen(notch.show)  # prints to the terminal instead
 
@@ -236,11 +237,29 @@ class Rose:
             except Exception as exc:  # noqa: BLE001
                 log.error("Voice couldn't start: %s", exc)
                 self.ctx.show("mode", f"Voice is off: {exc}")
+        await self._pages()
+
+        def personality(event) -> None:  # noqa: ANN001
+            for chat in (self.text_chat, getattr(self, "conversation", None)):
+                if chat is not None:
+                    chat.system = system_prompt(self.ctx.owner, event.get("prompt", ""))
+
+        self.ctx.bus.on("personality.changed", personality)
         await self.skills.load_builtin()
         self.skills.start_watching()
+        self.ctx.bus.emit_soon("rose.started", source="app")
         self.tasks.append(loop.create_task(self._watch_settings()))
         self.tasks.append(loop.create_task(self._first_check()))
         self.ctx.activity.record("start", "Rose started")
+
+    async def _pages(self) -> None:
+        from .core.pages import get_pages
+
+        pages = get_pages(self.ctx)
+        try:
+            await pages.start(phone=bool(self.settings.get("owner_only", "phone_hud")))
+        except OSError as exc:
+            log.warning("Rose's pages couldn't start: %s", exc)
 
     async def _first_check(self) -> None:
         from .skills.selfcheck import run_checks
@@ -252,6 +271,9 @@ class Rose:
             self.ctx.show("mode", f"{len(bad)} checks need attention. Say: Rose, self check.")
 
     async def stop(self) -> None:
+        pages = self.ctx.extras.get("pages")
+        if pages:
+            await pages.stop()
         for t in self.tasks:
             t.cancel()
         for name in list(self.skills.skills):

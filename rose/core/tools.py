@@ -137,6 +137,12 @@ class ToolBox:
                 result = await run()
         except Exception as exc:  # noqa: BLE001 - the brain gets a readable error
             log.exception("Tool %s failed", name)
+            on_fail = getattr(self, "on_fail", None)
+            if on_fail:
+                try:
+                    on_fail(name)
+                except Exception:  # noqa: BLE001, S110
+                    pass
             return f"{name} failed: {exc}"
         text = "Done." if result is None else (
             result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str))

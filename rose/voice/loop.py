@@ -184,6 +184,13 @@ class VoiceLoop:
             await self.on_frame(frame)
 
     async def on_frame(self, frame: np.ndarray) -> None:
+        # Skills that listen to raw sound (claps, doorbells) get each frame first.
+        # They only see sound levels on this laptop; nothing is saved or sent.
+        for tap in tuple(self.ctx.extras.get("audio_taps", ())):
+            try:
+                tap(frame)
+            except Exception:  # noqa: BLE001
+                log.exception("A sound listener failed")
         mode = self.state.mode
         if mode is Mode.SPEAKING and self.barge_in:
             # Talking over Rose: a quarter second of clear speech cuts her off.
@@ -331,6 +338,19 @@ class VoiceLoop:
         await self.say(self.greeting)
         self._listen_again()
 
+    async def wake_by_signal(self, why: str = "signal") -> bool:
+        """Wake Rose without the wake word (a double clap). What you say next
+        still has to be in your voice, as with the wake word."""
+        if self.state.mode is not Mode.ASLEEP:
+            return False
+        await self._duck()
+        self.state.to(Mode.LISTENING, why)
+        self.deadline = self.clock() + self.follow_up
+        self.ctx.show("listening", "")
+        await self.say("Yes?")
+        self._listen_again()
+        return True
+
     # -- one thing you said -----------------------------------------------------------
     async def command(self, text: str) -> None:
         text = text.strip()
@@ -376,6 +396,15 @@ class VoiceLoop:
             await self.say("Sorry, please say that in English.")
             self._listen_again()
             return
+        # Skills that react to exact phrases (the emergency phrase) hear the owner's commands.
+        await self.ctx.bus.emit("voice.command", source="voice", text=text)
+        egg = self.ctx.extras.get("easter_egg_match")
+        if egg and self.ctx.settings.get("eggs", "enabled"):
+            line = egg(text)
+            if line:
+                await self.say(line)
+                self._listen_again()
+                return
         text = self.apply_correction(text)
 
         async with self._lock:
