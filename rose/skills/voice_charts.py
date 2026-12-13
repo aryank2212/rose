@@ -55,6 +55,8 @@ def describe(metric: str, label: str, points: list[tuple[float, float]], currenc
     st = m.stats(points)
     name, unit = m.METRICS[metric][0], m.METRICS[metric][1]
     if st is None:
+        if metric == "cpu_temp":
+            return f"CPU temperature isn't recorded for {label} yet."
         return f"I don't have any {name} data for {label} yet."
     lo, hi, avg = st
     if metric == "spending":
@@ -107,8 +109,8 @@ class VoiceCharts(Skill):
 
     # -- the tool --------------------------------------------------------------------------
     @tool("voice_chart",
-          "Draw a chart of the owner's own data and say the low, high and average: GPU temperature, CPU use, RAM, "
-          "battery, laptop or anton power draw, or spending. Period like today, yesterday, this week, last 3 days, "
+          "Draw a chart of the owner's own data and say the low, high and average: GPU or CPU temperature, CPU use, "
+          "RAM, battery, laptop or anton power draw, or spending. Period like today, yesterday, this week, last 3 days, "
           "this month.",
           {"what": {"type": "string", "description": "What to plot, e.g. 'GPU temperature' or 'spending'."},
            "period": {"type": "string", "description": "Time window, e.g. 'this week'."}},
@@ -116,7 +118,7 @@ class VoiceCharts(Skill):
     async def voice_chart(self, what: str, period: str = "") -> str:
         metric = m.pick_metric(what)
         if metric is None:
-            return ("I can chart GPU temperature, CPU, RAM, battery, power draw or spending. "
+            return ("I can chart GPU or CPU temperature, CPU, RAM, battery, power draw or spending. "
                     "Which one would you like?")
         now = datetime.now()
         start, end, label = m.parse_period(period, now, default="this month" if metric == "spending" else "today")
@@ -132,6 +134,10 @@ class VoiceCharts(Skill):
         else:
             rows = await asyncio.to_thread(m.load_rows, start.timestamp(), end.timestamp())
             points = m.series(rows, metric)
+            if metric == "gpu_temp" and not points and not m.names_gpu(what):
+                # Plain "temperature": the GPU when there's GPU data, otherwise the CPU.
+                metric = "cpu_temp"
+                points = m.series(rows, metric)
         spoken = describe(metric, label, points, currency)
         if not points:
             return spoken

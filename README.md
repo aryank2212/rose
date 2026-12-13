@@ -137,6 +137,22 @@ waits for your Allow. Everything Rose does is written to an activity log.
 Some features need an optional package. `rose check` lists which are missing,
 and `pip install "rose[all]"` installs them all.
 
+## Fixed in 0.3.1
+
+A full code review of 0.3.0 found 30 problems, and all of them are fixed:
+
+- Rose's pages moved to ports 8770 and 8771, so they no longer clash with the messaging bridge on 8766.
+- Settings that take a number now accept whole numbers like `volume = 1`, instead of refusing to start.
+- Run-numbers code can no longer read files outside its sandbox, and a dangerous command is refused even when Rose wrote it.
+- Skill Forge and the plugin store check new code more strictly, and Self-upgrade only pulls Rose's own repository.
+- Deleting an idea no longer removes the whole branch by mistake, and you can undo it.
+- Screen reading stays on the laptop when Tesseract is installed, instead of sending screenshots out.
+- Charts count days correctly, and the CPU temperature chart has real data.
+- Rose's pages refuse requests addressed to other host names and escape page titles.
+- Mail that was already unread when Rose starts isn't announced as new.
+- Rose reads only the first line of a long request aloud and shows the rest on screen.
+- Smaller fixes to the HUD, personality, intruder alert, price watch, prototype maker, scaffolder and window layouts.
+
 ## New in 0.3: the Iron Man set
 
 Fifty features inspired by the suit's assistant. Anything that sends, posts, installs, restarts,

@@ -28,9 +28,26 @@ from ..core.skills import Skill
 from ..core.tools import tool
 
 BANNED_MODULES = {"subprocess", "socket", "ctypes", "cffi", "pty", "multiprocessing", "shutil", "importlib", "marshal",
-                  "pickle"}
+                  "pickle", "builtins", "runpy", "posix", "nt", "_posixsubprocess", "_ctypes", "_socket"}
 BANNED_CALLS = {"eval", "exec", "compile", "__import__", "system", "popen", "spawnl", "spawnv", "execv", "execl",
                 "startfile", "create_subprocess_exec", "create_subprocess_shell", "load_secrets", "secret"}
+# Names that may not even be mentioned in strict mode: a bare reference (f = eval) is as bad as a call.
+BANNED_NAMES = {"eval", "exec", "compile", "__import__", "__builtins__"}
+# The os process family, matched by prefix or by name on os (or an alias of it).
+OS_PROCESS_PREFIXES = ("exec", "spawn", "posix_spawn", "fork")
+OS_PROCESS_NAMES = {"popen", "system", "startfile", "kill", "killpg", "forkpty"}
+ATTR_FUNCS = {"getattr", "setattr", "delattr"}
+ROSE_INTERNALS = {"_speak", "guard", "approve", "answer"}
+
+
+def _os_process(name: str) -> bool:
+    return name in OS_PROCESS_NAMES or name.startswith(OS_PROCESS_PREFIXES)
+
+
+def _root_name(node: ast.AST) -> str:
+    while isinstance(node, (ast.Attribute, ast.Subscript, ast.Call)):
+        node = node.func if isinstance(node, ast.Call) else node.value
+    return node.id if isinstance(node, ast.Name) else ""
 
 
 def check_source(source: str, strict: bool = True) -> list[str]:
@@ -45,22 +62,60 @@ def check_source(source: str, strict: bool = True) -> list[str]:
         problems.append("it doesn't define a Rose skill")
     if not strict:
         return problems
+    imported: set[str] = set()   # every name an import binds (modules or things taken from them)
+    os_aliases: set[str] = set()  # names bound to the os module itself
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                bound = a.asname or a.name.split(".")[0]
+                imported.add(bound)
+                if a.name.split(".")[0] == "os" and (a.asname is None or a.name == "os"):
+                    os_aliases.add(bound)
+        elif isinstance(n, ast.ImportFrom):
+            for a in n.names:
+                imported.add(a.asname or a.name)
+    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             for a in n.names:
                 if a.name.split(".")[0] in BANNED_MODULES:
                     problems.append(f"it imports {a.name}")
         elif isinstance(n, ast.ImportFrom):
-            if (n.module or "").split(".")[0] in BANNED_MODULES:
+            mod = (n.module or "").split(".")[0]
+            if mod in BANNED_MODULES:
                 problems.append(f"it imports {n.module}")
+            for a in n.names:
+                if a.name in BANNED_MODULES or a.name in BANNED_NAMES:
+                    problems.append(f"it imports {a.name}")
+                elif mod in ("os", "posix", "nt") and _os_process(a.name):
+                    problems.append(f"it imports os.{a.name}")
         elif isinstance(n, ast.Call):
             name = getattr(n.func, "id", None) or getattr(n.func, "attr", None)
             if name in BANNED_CALLS:
                 problems.append(f"it calls {name}")
+            if isinstance(n.func, ast.Name) and n.func.id in ATTR_FUNCS:
+                first = n.args[0] if n.args else None
+                attr = n.args[1] if len(n.args) > 1 else None
+                if first is not None and _root_name(first) in imported:
+                    problems.append(f"it uses {n.func.id} on a module")
+                if not (isinstance(attr, ast.Constant) and isinstance(attr.value, str)):
+                    if n.func.id == "getattr" or attr is not None:
+                        problems.append(f"it uses {n.func.id} with a name I can't check")
+                elif (attr.value.startswith("_") or attr.value in BANNED_CALLS or attr.value in ROSE_INTERNALS
+                      or _os_process(attr.value)):
+                    problems.append(f"it uses {n.func.id} to reach {attr.value}")
         elif isinstance(n, ast.Constant) and isinstance(n.value, str) and "secrets.env" in n.value:
             problems.append("it mentions Rose's secrets file")
-        elif isinstance(n, ast.Attribute) and n.attr in ("_speak", "guard", "approve", "answer"):
-            problems.append(f"it reaches into Rose's {n.attr}")
+        elif isinstance(n, ast.Attribute):
+            if n.attr in ROSE_INTERNALS:
+                problems.append(f"it reaches into Rose's {n.attr}")
+            if isinstance(n.value, ast.Name) and n.value.id in os_aliases and _os_process(n.attr):
+                problems.append(f"it uses os.{n.attr}")
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+            if n.id in BANNED_NAMES:
+                problems.append(f"it uses {n.id}")
+            elif n.id in ATTR_FUNCS and id(n) not in called:
+                problems.append(f"it passes {n.id} around")
     return sorted(set(problems))
 
 

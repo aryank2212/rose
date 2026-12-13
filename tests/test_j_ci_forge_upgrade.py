@@ -197,7 +197,8 @@ async def test_forge_draft_install_flow():
     ctx.guard = RecordingGuard(allow=False)
     assert "didn't install" in await skill.install_forged_skill("pomodoro")
     assert ctx.guard.actions[0].kind == "install"
-    assert ctx.guard.actions[0].summary == "Install the new skill pomodoro"
+    assert ctx.guard.actions[0].summary.startswith("Install the new skill pomodoro:\n")
+    assert ctx.guard.actions[0].summary.endswith(GOOD.strip())  # short file: the whole code is on the card
     ctx.guard = RecordingGuard(allow=True)
     assert "Installed pomodoro" in await skill.install_forged_skill("pomodoro")
     assert (paths.skills_dir() / "pomodoro.py").read_text() == draft.read_text()
@@ -234,6 +235,8 @@ def test_version_compare():
 def test_upgrade_argv(tmp_path):
     (tmp_path / ".git").mkdir()
     (tmp_path / "rose").mkdir()
+    (tmp_path / "rose" / "__init__.py").write_text("")
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "rose-assistant"\nversion = "0.3.0"\n')
     root = up.find_git_root(tmp_path / "rose")
     assert root == tmp_path
     assert up.upgrade_argv(root, "o/rose", "py") == ["git", "-C", str(tmp_path), "pull", "--ff-only"]

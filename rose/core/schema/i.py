@@ -12,7 +12,7 @@ SCHEMA = {
         "url": (str, "http://anton:8123", "Home Assistant address (on your homelab)."),
         "ask_for": (list, ["heater", "geyser", "iron", "oven", "lock"],
                     "Entity ids or words: switching these on or off asks you first (a plug could power anything)."),
-        "timeout": (float, 8.0, "Seconds to wait for Home Assistant."),
+        "timeout": ((int, float), 8.0, "Seconds to wait for Home Assistant."),
     },
     "translator": {
         "seconds": (int, 20, "How long the English translation stays on screen."),

@@ -2,8 +2,8 @@
 
 The brain writes a short Python calculation. A static check turns away code
 that reaches for the system (os, subprocess, sockets, eval and friends, files
-outside its scratch folder). Then the owner sees the first lines and says
-Allow before it runs. It runs in a fresh temp folder with an isolated Python,
+outside its scratch folder). Then the owner sees the code (all of it when it is short)
+and says Allow before it runs. It runs in a fresh temp folder with an isolated Python,
 a bare environment, a time limit and (on Linux) memory, CPU and file limits.
 Rose says the answer and opens the chart if the code drew one.
 """
@@ -51,15 +51,16 @@ DENIED_MODULES = {
 }
 DENIED_NAMES = {
     "eval", "exec", "__import__", "compile", "globals", "locals", "vars", "getattr", "setattr", "delattr",
-    "breakpoint", "input", "help", "memoryview", "__builtins__", "__loader__", "__spec__",
+    "breakpoint", "input", "help", "memoryview", "__builtins__", "__loader__", "__spec__", "builtins",
 }
 DENIED_ATTRS = DENIED_MODULES | {
     "system", "popen", "fork", "kill", "putenv", "unsetenv", "environ", "unlink", "rmtree", "chmod", "chown",
     "symlink", "ctypeslib", "load_library", "f2py", "distutils", "testing", "memmap", "open_memmap",
+    "DataSource", "getattr", "globals", "vars", "locals", "breakpoint", "input", "eval", "exec",
 }
 # Calls that touch a file named by their first argument.
 FILE_CALLS = {"open", "savefig", "save", "savetxt", "savez", "savez_compressed", "tofile", "imsave", "dump",
-              "load", "loadtxt", "genfromtxt", "fromfile", "imread", "read_text", "write_text"}
+              "load", "loadtxt", "genfromtxt", "fromfile", "fromregex", "imread", "read_text", "write_text"}
 
 
 def extract_code(reply: str) -> str:
@@ -78,13 +79,39 @@ def _safe_path(node: ast.AST | None) -> bool:
     return False
 
 
+def _own_names(tree: ast.AST) -> set[str]:
+    """Names the program binds itself (variables, arguments, functions), not by importing them."""
+    own: set[str] = set()
+    imported: set[str] = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            own.add(n.id)
+        elif isinstance(n, ast.arg):
+            own.add(n.arg)
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            own.add(n.name)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            imported.update(a.asname or a.name.split(".")[0] for a in n.names)
+    return own - imported
+
+
 def check_code(code: str) -> str | None:
     """Why the code may not run, or None when it passes the static check (pure)."""
     try:
         tree = ast.parse(code)
     except SyntaxError as exc:
         return f"it isn't valid Python ({exc.msg})"
+    # A file call is only checked where it is called directly. Any other mention of one (f = open,
+    # o = np.loadtxt, map(open, names)) would let the code call it later with a path we never saw.
+    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    own = _own_names(tree)
     for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in FILE_CALLS and id(node) not in called \
+                and isinstance(node.ctx, ast.Load) and (node.id == "open" or node.id not in own):
+            return f"it passes {node.id} around instead of calling it"
+        if isinstance(node, ast.Attribute) and node.attr in FILE_CALLS and id(node) not in called \
+                and isinstance(node.ctx, ast.Load):
+            return f"it passes {node.attr} around instead of calling it"
         if isinstance(node, ast.Import):
             for alias in node.names:
                 top = alias.name.split(".")[0]
@@ -125,10 +152,13 @@ def check_code(code: str) -> str | None:
     return None
 
 
-def preview(code: str, lines: int = 4) -> str:
-    body = [ln for ln in code.splitlines() if ln.strip()]
-    head = "\n".join(body[:lines])
-    return head + (f"\n... ({len(body) - lines} more lines)" if len(body) > lines else "")
+def preview(code: str, full_up_to: int = 25, head: int = 20) -> str:
+    """The code for the Allow card: all of it when it is short, else the first lines and how many are left
+    (the full code is always in the action's details)."""
+    rows = code.strip("\n").splitlines()
+    if len(rows) <= full_up_to:
+        return "\n".join(rows)
+    return "\n".join(rows[:head]) + f"\n... and {len(rows) - head} more lines"
 
 
 def sandbox_env(tmp: Path, png: Path) -> dict[str, str]:
@@ -162,7 +192,7 @@ async def run_sandboxed(code: str, timeout: float = 15.0, linux: bool | None = N
     linux = sys.platform.startswith("linux") if linux is None else linux
     tmp = Path(tempfile.mkdtemp(prefix="rose-numbers-"))
     png = tmp / "chart.png"
-    result: dict = {"output": "", "code": None, "timed_out": False, "png": None}
+    result: dict = {"output": "", "code": None, "timed_out": False, "png": None, "too_long": False}
     try:
         kwargs: dict = {}
         if linux:
@@ -180,8 +210,13 @@ async def run_sandboxed(code: str, timeout: float = 15.0, linux: bool | None = N
                 if not chunk:
                     break
                 buf += chunk
-            if len(buf) > OUTPUT_CAP and proc.returncode is None:
-                proc.kill()
+            if len(buf) > OUTPUT_CAP:
+                result["too_long"] = True
+                if proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
             return buf[:OUTPUT_CAP]
 
         try:
@@ -209,6 +244,12 @@ def spoken_result(result: dict, timeout: float) -> str:
     out = result.get("output") or ""
     if result.get("timed_out"):
         return f"The calculation took longer than {timeout:.0f} seconds, so I stopped it."
+    if result.get("too_long"):
+        text = " ".join(out.split())
+        if len(text) > 200:
+            text = text[:180].rsplit(" ", 1)[0] + "..."
+        start = f" It began: {text} The part I kept is on screen." if text else ""
+        return "The calculation printed too much, so I stopped it." + start
     if result.get("code"):
         last = out.strip().splitlines()[-1] if out.strip() else "no error message"
         if "MemoryError" in out:

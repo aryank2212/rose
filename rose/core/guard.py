@@ -55,12 +55,12 @@ _NEVER_SHELL = re.compile(
 
 
 def classify(action: Action) -> Risk:
-    if action.kind == "shell" and action.details.get("code"):
-        return Risk.ASK  # code Rose wrote herself always waits for your Allow
     if action.kind == "shell":
         cmd = str(action.details.get("command", ""))
         if _NEVER_SHELL.search(cmd):
             return Risk.NEVER
+        if action.details.get("code"):
+            return Risk.ASK  # code Rose wrote herself always waits for your Allow
         return Risk.ASK if _RISKY_SHELL.search(cmd) or any(c in cmd for c in (">", "|")) else Risk.SAFE
     if action.kind in ASK_KINDS:
         return Risk.ASK

@@ -20,7 +20,9 @@ from typing import Iterable
 
 from ..core.paths import data_dir
 
-FIELDS = ["ts", "cpu", "ram", "gpu_temp", "battery", "plugged", "laptop_w", "anton_w"]
+# New columns go at the end: older files (and their header) stay readable, a
+# missing column just means no data for it.
+FIELDS = ["ts", "cpu", "ram", "gpu_temp", "battery", "plugged", "laptop_w", "anton_w", "cpu_temp"]
 
 
 # -- the CSV store ------------------------------------------------------------------------
@@ -56,6 +58,8 @@ def parse_rows(text: str) -> list[dict]:
             header = parts
             continue
         names = header or FIELDS
+        if len(parts) > len(names) and FIELDS[: len(names)] == list(names):
+            names = FIELDS  # rows appended after an upgrade to a file with an older header
         row: dict = {}
         try:
             for name, val in zip(names, parts):
@@ -404,6 +408,7 @@ def parse_period(phrase: str, now: datetime, default: str = "today") -> tuple[da
 
 METRICS = {
     "gpu_temp": ("GPU temperature", "degrees", ("gpu", "graphics", "temperature", "temp", "heat")),
+    "cpu_temp": ("CPU temperature", "degrees", ("cpu temp", "processor temp", "cpu heat")),
     "cpu": ("CPU use", "percent", ("cpu", "processor", "load")),
     "ram": ("RAM use", "percent", ("ram", "memory")),
     "battery": ("battery", "percent", ("battery", "charge")),
@@ -413,8 +418,21 @@ METRICS = {
 }
 
 
-def pick_metric(what: str) -> str | None:
+TEMP_WORDS = ("temperature", "temp", "heat", "hot", "thermal")
+
+
+def names_gpu(what: str) -> bool:
     w = (what or "").lower()
+    return bool(re.search(r"\b(gpu|graphics)\b", w))
+
+
+def pick_metric(what: str) -> str | None:
+    """The metric key for a spoken phrase. Plain "temperature" gives gpu_temp; the chart
+    falls back to cpu_temp when there's no GPU data (see voice_charts)."""
+    w = (what or "").lower()
+    if (any(t in w for t in TEMP_WORDS) and re.search(r"\b(cpu|processor)\b", w)
+            and not names_gpu(w)):
+        return "cpu_temp"
     # Order matters: "anton power" is anton, "gpu temperature" is gpu.
     for key in ("spending", "anton_w", "laptop_w", "gpu_temp", "battery", "ram", "cpu"):
         if any(word in w for word in METRICS[key][2]):
@@ -436,10 +454,12 @@ def stats(points: list[tuple[float, float]]) -> tuple[float, float, float] | Non
 
 
 def daily_totals(items: Iterable[tuple[float, float]], start: datetime, end: datetime) -> list[tuple[float, float]]:
-    """Sum amounts per local day between start and end, one point per day (zeros included)."""
+    """Sum amounts per local day from start up to (not including) end, one point per day
+    (zeros included). The end is exclusive, like the spending query (at < end), so a period
+    that ends at midnight ("yesterday") doesn't get an extra empty day."""
     day = datetime(start.year, start.month, start.day)
     sums: dict[datetime, float] = {}
-    while day <= end:
+    while day < end:
         sums[day] = 0.0
         day += timedelta(days=1)
     for at, amount in items:
@@ -467,6 +487,42 @@ def hwmon_max_temp() -> float | None:
             if 0 < t < 150:
                 best = max(best or 0.0, t)
     return best
+
+
+CPU_SENSORS = ("coretemp", "k10temp", "zenpower", "cpu_thermal", "cpu-thermal")
+CPU_LABELS = ("package id 0", "tctl", "tdie", "cpu")
+
+
+def pick_cpu_temp(temps: dict) -> float | None:
+    """CPU temperature from psutil.sensors_temperatures(): the package / Tctl reading of
+    coretemp, k10temp or cpu_thermal, else the hottest core of those sensors."""
+    for name in CPU_SENSORS:
+        entries = [e for e in (temps or {}).get(name) or [] if getattr(e, "current", None) is not None]
+        vals = [(str(getattr(e, "label", "") or "").lower(), float(e.current)) for e in entries]
+        vals = [(lab, v) for lab, v in vals if 0 < v < 150]
+        if not vals:
+            continue
+        for want in CPU_LABELS:
+            for lab, v in vals:
+                if lab.startswith(want):
+                    return v
+        return max(v for _, v in vals)
+    return None
+
+
+def thermal_zone_cpu_temp(base: str = "/sys/class/thermal") -> float | None:
+    """CPU temperature from /sys/class/thermal zones of type x86_pkg_temp or a cpu zone."""
+    found = []
+    for zone in sorted(glob.glob(f"{base}/thermal_zone*")):
+        kind = read_text(f"{zone}/type").lower()
+        if kind != "x86_pkg_temp" and "cpu" not in kind:
+            continue
+        v = read_text(f"{zone}/temp")
+        if v.lstrip("-").isdigit():
+            t = int(v) / 1000
+            if 0 < t < 150:
+                found.append((kind == "x86_pkg_temp", t))
+    return max(found)[1] if found else None  # the package sensor first, else the hottest cpu zone
 
 
 def battery_sysfs() -> dict | None:

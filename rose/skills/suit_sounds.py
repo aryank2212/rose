@@ -142,11 +142,15 @@ class SuitSounds(Skill):
         self.played: list[str] = []  # last few chimes, for tests and debugging
         self._log_watch: logging.Handler | None = None
         self.state_file = JsonFile(paths.data_dir() / "suit_sounds.json", {})
+        # The on/off choice made by voice (saved in state_file). It wins over the settings
+        # value until changed by voice again, so a settings reload can't undo it.
+        self._voice_on: bool | None = None
 
     # -- wiring ------------------------------------------------------------------------------
     async def start(self) -> None:
         saved = self.state_file.load()
         if isinstance(saved, dict) and isinstance(saved.get("on"), bool):
+            self._voice_on = saved["on"]
             self.ctx.settings.set("suit_sounds", "on", saved["on"])
         self.active = True
         self.ctx.state.subscribe(self._on_state)  # VoiceState has no unsubscribe; `active` gates it
@@ -196,6 +200,8 @@ class SuitSounds(Skill):
 
     # -- playing -----------------------------------------------------------------------------
     def _enabled(self) -> bool:
+        if self._voice_on is not None:
+            return self._voice_on
         try:
             return bool(self.ctx.settings.get("suit_sounds", "on"))
         except Exception:  # noqa: BLE001
@@ -246,6 +252,7 @@ class SuitSounds(Skill):
         if isinstance(on, str):
             on = on.strip().lower() in ("true", "yes", "on", "1")
         on = bool(on)
+        self._voice_on = on
         self.ctx.settings.set("suit_sounds", "on", on)
         # Remembered in Rose's data folder, so the settings file you edit is left alone.
         self.state_file.save({"on": on})

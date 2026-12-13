@@ -42,6 +42,28 @@ REVISE_SYSTEM = SYSTEM + (
 _NET = re.compile(r"\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource|importScripts)\b|"
                   r"\bimport\s*\(|navigator\.sendBeacon", re.IGNORECASE)
 _REMOTE_URL = re.compile(r"(https?:)?//[a-z0-9.-]+\.[a-z]{2,}", re.IGNORECASE)
+# Script tricks that reach out without fetch(): image beacons, setting src/href, opening windows.
+_SCRIPT_NET = re.compile(r"\bnew\s+Image\b|\.(?:src|href|action|data)\s*=|\bsetAttribute\s*\(\s*['\"](?:src|href)|"
+                         r"\bwindow\.open\b|\blocation(?:\.href)?\s*=|\blocation\.(?:assign|replace)\b|"
+                         r"createElement\s*\(\s*['\"](?:script|img|iframe|link|audio|video|source)",
+                         re.IGNORECASE)
+# Signs of an address built in pieces: an http(s) or // string, or hidden slashes and letters.
+_URL_PIECE = re.compile(r"https?:\\?/|['\"`]\s*\\?/\\?/|\\x2f|\\u002f|\\u\{2f\}|\batob\s*\(|fromCharCode",
+                        re.IGNORECASE)
+_JOIN = re.compile(r"['\"`]\s*\+\s*['\"`]")
+# Attributes that load media or documents, by tag.
+_MEDIA_ATTRS = {
+    "img": ("src", "srcset", "lowsrc", "longdesc"), "video": ("src", "poster"), "audio": ("src",),
+    "source": ("src", "srcset"), "track": ("src",), "input": ("src",), "embed": ("src",),
+    "image": ("href", "xlink:href"), "use": ("href", "xlink:href"), "feimage": ("href", "xlink:href"),
+    "body": ("background",), "table": ("background",), "td": ("background",), "th": ("background",),
+}
+_CSS_URL = re.compile(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)""", re.IGNORECASE)
+_CSS_IMPORT = re.compile(r"""@import\s+(?:url\(\s*)?["']?([^"');\s]*)["']?\s*\)?[^;{}]*;?""", re.IGNORECASE)
+_CSP_META = re.compile(r"<meta\b[^>]*http-equiv\s*=\s*[\"']?content-security-policy[^>]*>", re.IGNORECASE)
+CSP = ("default-src 'self' 'unsafe-inline' data: blob:; style-src 'self' 'unsafe-inline' "
+       "https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; connect-src 'none'; "
+       "img-src 'self' data: blob:; form-action 'none'")
 _ATTR = re.compile(r"""([^\s"'<>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?""", re.DOTALL)
 
 
@@ -72,6 +94,57 @@ def _host_ok(url: str, allowed: frozenset[str]) -> bool:
 def _is_external(url: str) -> bool:
     url = url.strip().strip("\"'").lower()
     return url.startswith(("http:", "https:", "//", "ftp:", "mailto:", "javascript:", "data:"))
+
+
+def _is_remote(url: str) -> bool:
+    """A web address on another host (data: and blob: stay on the page)."""
+    url = re.sub(r"[\s\x00-\x1f]", "", url or "").strip("\"'").lower()
+    return url.startswith(("http:", "https:", "//", "\\\\", "/\\", "\\/", "ftp:"))
+
+
+def _srcset_remote(value: str) -> bool:
+    return any(_is_remote(part.strip().split(" ", 1)[0]) for part in (value or "").split(",") if part.strip())
+
+
+def _script_reaches_out(body: str) -> bool:
+    """True when script text would send data out, even with the address cut into pieces."""
+    joined = _JOIN.sub("", body)
+    if not (_NET.search(joined) or _SCRIPT_NET.search(joined)):
+        return False
+    return bool(_REMOTE_URL.search(joined) or _URL_PIECE.search(joined))
+
+
+def _clean_css(text: str, allowed: frozenset[str], removed: list[str]) -> str:
+    """Neutralise url(...) and @import that point at other hosts (Google Fonts stays)."""
+    def imp(m: re.Match) -> str:
+        if _is_remote(m.group(1)) and not _host_ok(m.group(1), allowed):
+            removed.append("an outside stylesheet import")
+            return ""
+        return m.group(0)
+
+    def url(m: re.Match) -> str:
+        target = next((g for g in m.groups() if g is not None), "")
+        if _is_remote(target) and not _host_ok(target, allowed):
+            removed.append("an outside picture or font in the styles")
+            return "none"
+        return m.group(0)
+
+    return _CSS_URL.sub(url, _CSS_IMPORT.sub(imp, text))
+
+
+def add_csp(markup: str) -> str:
+    """Put Rose's content security policy first in <head>, replacing any the page had."""
+    text = _CSP_META.sub("", markup)
+    meta = f'<meta http-equiv="Content-Security-Policy" content="{CSP}">'
+    head = re.search(r"<head\b[^>]*>", text, re.IGNORECASE)
+    if head:
+        return text[:head.end()] + meta + text[head.end():]
+    html = re.search(r"<html\b[^>]*>", text, re.IGNORECASE)
+    if html:
+        return text[:html.end()] + f"<head>{meta}</head>" + text[html.end():]
+    doctype = re.match(r"\s*<!DOCTYPE[^>]*>", text, re.IGNORECASE)
+    at = doctype.end() if doctype else 0
+    return text[:at] + meta + text[at:]
 
 
 def _attrs(tag_body: str) -> list[tuple[str, str | None, str]]:
@@ -114,7 +187,7 @@ def sanitize_html(markup: str, allowed: frozenset[str] = ALLOWED_HOSTS) -> tuple
             removed.append("an outside script")
             return ""
         body = m.group(2)
-        if _NET.search(body) and _REMOTE_URL.search(body):
+        if _script_reaches_out(body):
             removed.append("a script that sends data out")
             return ""
         return m.group(0)
@@ -168,7 +241,7 @@ def sanitize_html(markup: str, allowed: frozenset[str] = ALLOWED_HOSTS) -> tuple
         attrs = _attrs(inside)
         keep = []
         for name, value, raw in attrs:
-            if name.lower().startswith("on") and value and _NET.search(value):
+            if name.lower().startswith("on") and value and (_NET.search(value) or _script_reaches_out(value)):
                 removed.append("a handler that calls the network")
                 continue
             keep.append((name, value, raw))
@@ -186,6 +259,37 @@ def sanitize_html(markup: str, allowed: frozenset[str] = ALLOWED_HOSTS) -> tuple
         return m.group(0)
 
     text = re.sub(r"<meta\b[^>]*>", meta, text, flags=re.IGNORECASE)
+
+    # 7. pictures, video and sound from other hosts (they can track who opened the page).
+    def media(m: re.Match) -> str:
+        tag, inside, closing = m.group(1), m.group(2), m.group(3)
+        names = _MEDIA_ATTRS.get(tag.lower())
+        if not names:
+            return m.group(0)
+        attrs = _attrs(inside)
+        keep = []
+        for name, value, raw in attrs:
+            lname = name.lower()
+            if lname in names and value and (_srcset_remote(value) if lname == "srcset" else _is_remote(value)):
+                removed.append(f"an outside {tag.lower()} address")
+                continue
+            keep.append((name, value, raw))
+        if len(keep) == len(attrs):
+            return m.group(0)
+        return _rebuild(tag, keep, closing)
+
+    text = re.sub(r"<([a-zA-Z][a-zA-Z0-9:-]*)\b((?:[^>\"']|\"[^\"]*\"|'[^']*')*?)(/?)>", media, text)
+
+    # 8. CSS url(...) and @import to other hosts, in <style> blocks and style="" attributes.
+    text = re.sub(r"(<style\b[^>]*>)(.*?)(</style\s*>)",
+                  lambda m: m.group(1) + _clean_css(m.group(2), allowed, removed) + m.group(3),
+                  text, flags=re.IGNORECASE | re.DOTALL)
+
+    def style_attr(m: re.Match) -> str:
+        return m.group(1) + _clean_css(m.group(2), allowed, removed) + m.group(3)
+
+    text = re.sub(r"""(\sstyle\s*=\s*")([^"]*)(")""", style_attr, text, flags=re.IGNORECASE)
+    text = re.sub(r"""(\sstyle\s*=\s*')([^']*)(')""", style_attr, text, flags=re.IGNORECASE)
     return text, removed
 
 
@@ -234,6 +338,7 @@ class PrototypeMaker(Skill):
         if "<" not in page:
             return "The page didn't come out right. Try describing it again."
         clean, removed = sanitize_html(page)
+        clean = add_csp(clean)
         folder = expand(self.ctx.settings.get("prototypes", "folder"))
         target = unique_dir(folder, slugify(description, "prototype", 32)) / "index.html"
         if not await self._save(target, clean):
@@ -259,6 +364,7 @@ class PrototypeMaker(Skill):
         if "<" not in page:
             return "The change didn't come out right, so I kept the page as it was."
         clean, removed = sanitize_html(page)
+        clean = add_csp(clean)
         previous = current
         if not await self._save(path, clean):
             return "Not done: you didn't allow saving outside your home folder."

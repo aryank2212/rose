@@ -308,11 +308,15 @@ class KnowledgeGraph(Skill):
         pages = get_pages(self.ctx)
         if PAGE not in pages.pages:
             pages.add(PAGE, HTML, "Knowledge map")
-        self.off = self.ctx.bus.on("ideas.changed", self._stale)
+        # Idempotent: the tools call start() again when the page is missing, and each call
+        # must not add another "ideas.changed" handler.
+        if self.off is None:
+            self.off = self.ctx.bus.on("ideas.changed", self._stale)
 
     async def stop(self) -> None:
         if self.off:
             self.off()
+            self.off = None
 
     async def _stale(self, *_: Any, **__: Any) -> None:
         if self.graph:

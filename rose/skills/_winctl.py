@@ -118,6 +118,11 @@ def parse_wmctrl_desktops(out: str) -> tuple[str, Rect | None]:
     return "", None
 
 
+def parse_net_wm_state(out: str) -> bool:
+    """From ``xprop -id W _NET_WM_STATE``: True when the window is maximized both ways."""
+    return "_NET_WM_STATE_MAXIMIZED_VERT" in (out or "") and "_NET_WM_STATE_MAXIMIZED_HORZ" in (out or "")
+
+
 def parse_xrandr_monitors(out: str) -> list[Rect]:
     """From ``xrandr --listactivemonitors``: each monitor's rectangle."""
     rects = []
@@ -177,6 +182,9 @@ class Mover:
     async def restore(self, p: Placed) -> None:
         """Put a window back where it was when ``p`` was captured."""
         await self.move(p, p.rect)
+
+    async def maximize(self, p: Placed) -> None:
+        """Maximize a window (backends that can't just leave it where it is)."""
 
 
 class HyprlandMover(Mover):
@@ -275,6 +283,14 @@ class X11Mover(Mover):
                 continue
             win.app = _app_from_pid(win.pid)
             rows.append(Placed(window=win, rect=rect, workspace=win.workspace))
+
+        async def state(p: Placed) -> None:
+            code, out, _ = await run("xprop", "-id", p.window.id, "_NET_WM_STATE", timeout=3)
+            if code == 0:
+                p.maximized = parse_net_wm_state(out)
+
+        # wmctrl -l doesn't say which windows are maximized; xprop does (skipped if missing).
+        await asyncio.gather(*(state(p) for p in rows), return_exceptions=True)
         return rows
 
     async def windows(self, everywhere: bool = False) -> list[Placed]:
@@ -319,9 +335,16 @@ class X11Mover(Mover):
 
     async def restore(self, p: Placed) -> None:
         x, y, w, h = p.rect
+        if not p.maximized:
+            await run("wmctrl", "-i", "-r", p.window.id, "-b", "remove,maximized_vert,maximized_horz")
         await run("wmctrl", "-i", "-r", p.window.id, "-e", f"0,{x},{y},{w},{h}")
         if p.workspace:
             await run("wmctrl", "-i", "-r", p.window.id, "-t", p.workspace)
+        if p.maximized:
+            await self.maximize(p)
+
+    async def maximize(self, p: Placed) -> None:
+        await run("wmctrl", "-i", "-r", p.window.id, "-b", "add,maximized_vert,maximized_horz")
 
 
 class KdeWaylandMover(Mover):
@@ -455,6 +478,9 @@ class WindowsMover(Mover):
             self.user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE
         elif p.minimized:
             self.user32.ShowWindow(hwnd, 6)  # SW_MINIMIZE
+
+    async def maximize(self, p: Placed) -> None:
+        self.user32.ShowWindow(int(p.window.id), 3)  # SW_MAXIMIZE
 
 
 GNOME_WAYLAND = ("GNOME on Wayland doesn't let apps move other windows, so I can't arrange them here. "

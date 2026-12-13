@@ -26,6 +26,7 @@ from ._workbench_html import WORKBENCH_HTML
 from ._workbench_logic import (
     find_models,
     inline_gltf,
+    is_sample_request,
     model_format,
     next_zoom,
     obj_parts,
@@ -88,12 +89,14 @@ class Workbench(Skill):
           {"model": {"type": "string", "description": "Model file name or path, or 'sample'."}})
     async def workbench_open(self, model: str = "sample") -> str:
         st = self._state()
-        if wants_sample(model):
+        # A file of his that matches ("gear", "test") wins over the sample; only "sample",
+        # "demo" or nothing skips the search.
+        path = None if is_sample_request(model) else await self._find(model)
+        if path is None and wants_sample(model):
             st.update(model="sample", name="Arc reactor sample", format="")
             self._fresh(st)
             return ("The workbench is open with the sample arc reactor. Say spin it, zoom in, or take it apart."
                     + self._show())
-        path = await self._find(model)
         if path is None:
             return (f"I couldn't find a 3D model called {model}. I look for STL, OBJ, GLB and GLTF files in "
                     "your home folder.")

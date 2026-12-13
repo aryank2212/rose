@@ -62,10 +62,24 @@ def version_from_pyproject(text: str) -> str | None:
         return m.group(1) if m else None
 
 
+def is_rose_checkout(root: Path) -> bool:
+    """A folder that really is Rose's own source: rose/__init__.py and a pyproject.toml named rose-assistant."""
+    if not (root / "rose" / "__init__.py").is_file():
+        return False
+    try:
+        data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return False
+    return str(data.get("project", {}).get("name", "")) == "rose-assistant"
+
+
 def find_git_root(start: Path) -> Path | None:
+    """The git checkout Rose runs from, or None (then pip upgrades). The nearest .git only counts when that
+    folder is Rose's own source; an unrelated repo higher up (a dotfiles repo in $HOME, say) never does."""
     for d in (start, *start.parents):
         if (d / ".git").exists():
-            return d
+            ours = is_rose_checkout(d) and start.resolve().is_relative_to((d / "rose").resolve())
+            return d if ours else None
     return None
 
 
@@ -120,7 +134,9 @@ class SelfUpgrade(Skill):
 
     # -- background weekly check -------------------------------------------------------
     async def start(self) -> None:
-        self._off = self.ctx.bus.on("rose.started", self._on_started)
+        # Start the weekly loop here, not on "rose.started": that event fires once, so a skill reloaded
+        # later (hot reload, settings change) would never start it again. The loop waits two minutes first.
+        self._ensure_loop()
 
     async def stop(self) -> None:
         if self._off:
@@ -128,9 +144,15 @@ class SelfUpgrade(Skill):
         if self.loop_task:
             self.loop_task.cancel()
 
-    async def _on_started(self, _event) -> None:  # noqa: ANN001
-        if self.loop_task is None and self.ctx.settings.get("upgrade", "weekly_check"):
+    def _ensure_loop(self) -> None:
+        """Start the weekly check once; never a second loop while one runs."""
+        if self.loop_task is not None and not self.loop_task.done():
+            return
+        if self.ctx.settings.get("upgrade", "weekly_check"):
             self.loop_task = self.ctx.task(self._loop())
+
+    async def _on_started(self, _event) -> None:  # noqa: ANN001
+        self._ensure_loop()
 
     async def _loop(self) -> None:
         await asyncio.sleep(120)

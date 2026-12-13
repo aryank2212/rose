@@ -214,23 +214,21 @@ async def _vision(ctx, path: Path) -> str | None:  # noqa: ANN001
 
 
 async def read_text(ctx, path: Path, prefer_vision: bool = False) -> tuple[str, str]:  # noqa: ANN001
-    """OCR an image. Returns (text, "tesseract" or "vision"); raises OcrError if neither can run."""
-    order = ("vision", "tesseract") if prefer_vision else ("tesseract", "vision")
-    tried = False
-    for how in order:
-        if how == "tesseract":
-            raw = await asyncio.to_thread(_tesseract, path)
-        else:
-            raw = await _vision(ctx, path)
-        if raw is None:
-            continue
-        tried = True
-        text = clean_text(raw)
-        if text:
-            return text, how
-    if not tried:
+    """OCR an image. Returns (text, "tesseract" or "vision"); raises OcrError if neither can run.
+
+    Tesseract runs on this computer, so when it is installed its answer stands, even an empty
+    one ("no text found"). The screenshot only goes to the brain's vision when Tesseract isn't
+    available. ``prefer_vision`` (the translator's use_vision setting) is kept for callers but
+    never sends a screenshot out while Tesseract can read it locally.
+    """
+    del prefer_vision  # local OCR always wins when it can run
+    raw = await asyncio.to_thread(_tesseract, path)
+    if raw is not None:
+        return clean_text(raw), "tesseract"
+    raw = await _vision(ctx, path)
+    if raw is None:
         raise OcrError(MISSING)
-    return "", order[0]
+    return clean_text(raw), "vision"
 
 
 async def copy_text(text: str) -> None:

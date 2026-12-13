@@ -9,6 +9,7 @@ already has files, and a folder outside your home needs your Allow.
 
 from __future__ import annotations
 
+import keyword
 import re
 import sys
 from pathlib import Path
@@ -61,9 +62,13 @@ def sanitize_name(name: str) -> str:
 
 
 def package_name(folder: str) -> str:
-    """The Python package for a folder name: dashes become underscores, never starting with a digit."""
-    p = folder.replace("-", "_")
-    return f"p_{p}" if p[0].isdigit() else p
+    """The Python package for a folder name: dashes become underscores, never starting with a digit
+    or being a Python keyword."""
+    p = re.sub(r"\W", "_", folder.replace("-", "_"))
+    p = f"p_{p}" if p[:1].isdigit() else p
+    if keyword.iskeyword(p) or not p.isidentifier():
+        p = f"{p}_pkg"  # "class" or "import" can't be imported as a package
+    return p
 
 
 def normalize_kind(kind: str) -> str:

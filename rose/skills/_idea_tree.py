@@ -113,17 +113,73 @@ def subtree(tree: Tree, nid: str) -> list[str]:
     return out
 
 
-def remove(tree: Tree, name: str) -> tuple[str, int] | None:
-    """Remove the best-matching idea and everything under it. Returns (text, count) or None."""
-    nid = find(tree, name, include_root=False)
-    if nid is None:
+def _squash(text: str) -> str:
+    return text.replace(" ", "")
+
+
+def removal_target(tree: Tree, name: str, near: float = 0.9) -> tuple[str, bool] | None:
+    """The idea a removal may touch: (id, exact). Exact means the same name ignoring case,
+    spaces and punctuation; otherwise only a near-exact name (difflib ratio >= ``near``)
+    counts. Containment and loose fuzzy matches never pick a node to delete."""
+    want = _key(name)
+    if not want:
         return None
+    wants = {_squash(want), _squash(re.sub(r"\s+ideas?$", "", want))} - {""}
+    ids = [k for k in tree["nodes"] if k != ROOT]
+    keys = {k: _key(tree["nodes"][k]["text"]) for k in ids}
+    for k in ids:
+        if _squash(keys[k]) in wants:
+            return k, True
+    best, score = None, 0.0
+    for k in ids:
+        for w in wants:
+            r = difflib.SequenceMatcher(None, w, _squash(keys[k])).ratio()
+            if r > score:
+                best, score = k, r
+    return (best, False) if best is not None and score >= near else None
+
+
+def remove_id(tree: Tree, nid: str) -> tuple[str, int, dict[str, Any]]:
+    """Remove a node and everything under it. Returns (text, count, removed) where
+    ``removed`` holds the nodes and links taken out, for restore()."""
     gone = set(subtree(tree, nid))
     text = tree["nodes"][nid]["text"]
+    removed: dict[str, Any] = {"root": nid, "nodes": {k: dict(tree["nodes"][k]) for k in gone},
+                               "links": [list(l) for l in tree.get("links", []) if l[0] in gone or l[1] in gone]}
     for k in gone:
         tree["nodes"].pop(k, None)
     tree["links"] = [l for l in tree.get("links", []) if l[0] not in gone and l[1] not in gone]
-    return text, len(gone)
+    return text, len(gone), removed
+
+
+def restore(tree: Tree, removed: dict[str, Any]) -> int:
+    """Put back what remove_id took out, keeping anything added since. Returns the count."""
+    nodes = removed.get("nodes", {})
+    for k, v in nodes.items():
+        tree["nodes"].setdefault(k, dict(v))
+    top = tree["nodes"].get(removed.get("root", ""))
+    if top is not None and top.get("parent") not in tree["nodes"]:
+        top["parent"] = ROOT  # its old parent went away meanwhile
+    links = tree.setdefault("links", [])
+    for l in removed.get("links", []):
+        if l[0] in tree["nodes"] and l[1] in tree["nodes"] and sorted(l) not in [sorted(x) for x in links]:
+            links.append(list(l))
+    return len(nodes)
+
+
+def remove(tree: Tree, name: str) -> tuple[str, int] | None:
+    """Remove the idea with this exact (or near-exact) name and everything under it.
+
+    A near-exact name that has ideas under it is not removed (None), so a slip of the
+    tongue can't delete a whole branch. Returns (text, count) or None."""
+    target = removal_target(tree, name)
+    if target is None:
+        return None
+    nid, exact = target
+    if not exact and children(tree, nid):
+        return None
+    text, count, _ = remove_id(tree, nid)
+    return text, count
 
 
 def link(tree: Tree, a: str, b: str) -> tuple[str, str] | None:

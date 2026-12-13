@@ -241,7 +241,8 @@ class VoiceLoop:
             # The message is in Hinglish: it stays on the screen, the voice stays English.
             line = f"Send the message on the screen to {action.details.get('to', 'them')}? Say allow or deny."
         else:
-            line = f"Before I do it: {action.summary}. Say allow or deny."
+            first = str(action.summary).strip().splitlines()[0] if str(action.summary).strip() else "this"
+            line = f"Before I do it: {first.rstrip(':.')}. The details are on the screen. Say allow or deny."
         await self.speech.say(line)
         return None
 

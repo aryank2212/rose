@@ -66,6 +66,7 @@ class EmailTriage(Skill):
         self.last: list[dict] = []
         self.draft: dict | None = None
         self._announced: set[str] = set()
+        self._seeded = False  # mail already unread when Rose starts isn't announced as new
 
     def _on(self) -> str | None:
         if not self.ctx.settings.get("google", "gmail"):
@@ -85,8 +86,11 @@ class EmailTriage(Skill):
                         "group": sort_mail(heads, snippet)})
             if m["id"] not in self._announced:
                 self._announced.add(m["id"])
-                await self.ctx.bus.emit("email.received", source="email", sender=sender_name(heads.get("From", "")),
-                                        subject=heads.get("Subject", ""), snippet=snippet)
+                if self._seeded:
+                    self.ctx.bus.emit_soon("email.received", source="email",
+                                           sender=sender_name(heads.get("From", "")),
+                                           subject=heads.get("Subject", ""), snippet=snippet)
+        self._seeded = True
         return out
 
     @tool("check_email", "Sort the owner's unread Gmail and say what's important.")

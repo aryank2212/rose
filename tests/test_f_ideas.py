@@ -95,7 +95,7 @@ async def test_skill_roundtrip():
     saved = json.loads((data_dir() / "ideas.json").read_text())
     assert T.size(saved) == 4
     assert "4 ideas" in await ib.idea_board_show()
-    assert "Removed Bonjourr and the 1" in await ib.idea_remove("bonjour")
+    assert "Removed Bonjourr and the 1" in await ib.idea_remove("bonjourr")
     assert "Cleared 2 ideas" in await ib.idea_board_clear()
     assert list(data_dir().glob("ideas.backup-*.json"))
     assert "empty" in await ib.idea_board_show()

@@ -32,7 +32,7 @@ def test_row_round_trip_and_rotation(tmp_path):
 
 
 def test_format_row_is_compact():
-    assert m.format_row({"ts": 100.7, "cpu": 5.0, "plugged": False}) == "100,5,,,,0,,"
+    assert m.format_row({"ts": 100.7, "cpu": 5.0, "plugged": False}) == "100,5,,,,0,,,"
 
 
 # -- parsers --------------------------------------------------------------------------------

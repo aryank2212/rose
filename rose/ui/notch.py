@@ -116,6 +116,8 @@ class Notch:
         self.cam.grid(row=0, column=2, padx=6)
         self.streak = tk.Label(self.frame, text="", fg="#ffb74d", bg="#111111", font=("Sans", 9))
         self.streak.grid(row=0, column=4, padx=(6, 0))
+        self.badge = tk.Label(self.frame, text="", fg="#80deea", bg="#111111", font=("Sans", 9))
+        self.badge.grid(row=0, column=5, padx=(6, 0))
         self.gear = tk.Label(self.frame, text="⚙", fg="#bbbbbb", bg="#111111", cursor="hand2")
         self.gear.grid(row=0, column=3, padx=(8, 0))
         self.gear.bind("<Button-1>", lambda _e: open_settings_window())
@@ -208,7 +210,7 @@ class Notch:
         elif kind == "camera":
             self.cam.config(text="● camera" if text == "on" else "")
         elif kind == "badge":
-            self.streak.config(text=text[:24])
+            self.badge.config(text=text[:24])
         elif kind in ("alert", "warning"):
             self.line.config(text=text[:600], fg="#ef9a9a", font=("Sans", 10))
         elif kind == "ask":
@@ -218,7 +220,7 @@ class Notch:
         elif kind == "ask_closed":
             self.asks = [a for a in self.asks if a[0] != text]
             self._show_ask()
-        elif text and not kind.startswith("_") and kind not in ("auto-sent",):
+        elif text and not kind.startswith("_") and kind not in ("auto-sent", "ocr"):
             # Any other panel a skill shows: plain text on the line.
             self.line.config(text=text[:900], fg="#e0e0e0", font=("Sans", 10))
         self._place()

@@ -17,7 +17,10 @@ SKIP_DIRS = {
     "node_modules", "__pycache__", "site-packages", "venv", "env", "dist-packages", "proc", "sys",
     "snap", "AppData", "Library", "target", "build", "dist",
 }
-SAMPLE_WORDS = {"sample", "demo", "test", "arc reactor", "reactor", "gear", "built in", "builtin", "example"}
+# Words that always mean the built-in sample, and words that only mean it when no file of
+# the owner's matches (he may well have a gear.stl or a test.obj).
+STRICT_SAMPLE_WORDS = {"sample", "demo"}
+SAMPLE_WORDS = STRICT_SAMPLE_WORDS | {"test", "arc reactor", "reactor", "gear", "built in", "builtin", "example"}
 
 NUMBER_WORDS = {
     "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20,
@@ -30,9 +33,20 @@ def model_format(path: str | Path) -> str | None:
     return MODEL_EXT.get(Path(str(path)).suffix.lower())
 
 
+def _sample_phrase(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().strip("\"'").lower()).strip(" .!?")
+
+
+def is_sample_request(text: str) -> bool:
+    """Only "sample", "demo", "the sample ..." or nothing: always the built-in model, no file search."""
+    t = _sample_phrase(text)
+    return not t or t in STRICT_SAMPLE_WORDS or t.startswith("the sample") or t.startswith("a sample")
+
+
 def wants_sample(text: str) -> bool:
-    t = (text or "").strip().lower()
-    return not t or t in SAMPLE_WORDS or t.startswith("the sample") or t.startswith("a sample")
+    """Words that may mean the sample; use it only when no file of the owner's matches."""
+    t = _sample_phrase(text)
+    return is_sample_request(t) or t in SAMPLE_WORDS
 
 
 def _norm(text: str) -> str:

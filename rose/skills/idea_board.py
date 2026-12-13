@@ -107,6 +107,15 @@ class IdeaBoard(Skill):
         self._publish()
         self.ctx.bus.emit_soon("ideas.changed", source=self.name)
 
+    def _backup(self) -> None:
+        """Keep a copy of the board as it is now (before a clear or a removal)."""
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        backup, n = data_dir() / f"ideas.backup-{stamp}.json", 1
+        while backup.exists():
+            n += 1
+            backup = data_dir() / f"ideas.backup-{stamp}-{n}.json"
+        JsonFile(backup, {}).save(self.tree)
+
     def _show_once(self) -> str:
         if self.shown:
             return ""
@@ -133,14 +142,32 @@ class IdeaBoard(Skill):
             return f"Added {text} under a new branch, {res['parent_text']}."
         return f"Added {text} under {res['parent_text']}."
 
-    @tool("idea_remove", "Remove an idea (and the ideas under it) from the idea board.",
-          {"idea": {"type": "string"}}, ["idea"])
+    @tool("idea_remove", "Remove an idea (and the ideas under it) from the idea board. Needs the idea's exact "
+          "name; it can be undone.", {"idea": {"type": "string"}}, ["idea"])
     async def idea_remove(self, idea: str) -> str:
-        res = T.remove(self.tree, idea)
-        if res is None:
-            return f"I couldn't find an idea like {idea} on the board."
+        target = T.removal_target(self.tree, idea)
+        if target is None:
+            near = T.find(self.tree, idea, include_root=False)
+            if near is not None:
+                return (f"I didn't remove anything. Did you mean {self.tree['nodes'][near]['text']}? "
+                        "Say its exact name to remove it.")
+            return f"I couldn't find an idea called {idea} on the board."
+        nid, exact = target
+        node_text = self.tree["nodes"][nid]["text"]
+        under = len(T.subtree(self.tree, nid)) - 1
+        if not exact and under:
+            return (f"The closest idea is {node_text}, with {under} idea{'s' if under != 1 else ''} under it. "
+                    "Say its exact name if you want it removed.")
+        self._backup()
+        text, count, removed = T.remove_id(self.tree, nid)
         self._save()
-        text, count = res
+
+        async def revert() -> str:
+            T.restore(self.tree, removed)
+            self._save()
+            return f"Put {text} back on the board."
+
+        self.ctx.undo.push(f"removing {text} from the idea board", revert)
         return f"Removed {text}." if count == 1 else f"Removed {text} and the {count - 1} ideas under it."
 
     @tool("idea_link", "Link two ideas on the idea board that are related across branches.",
@@ -167,8 +194,7 @@ class IdeaBoard(Skill):
         n = T.size(self.tree)
         if not n:
             return "The idea board is already empty."
-        backup = data_dir() / f"ideas.backup-{time.strftime('%Y%m%d-%H%M%S')}.json"
-        JsonFile(backup, {}).save(self.tree)
+        self._backup()
         self.tree = T.new_tree(self.tree["nodes"][T.ROOT].get("text", "Ideas"))
         self._save()
         return f"Cleared {n} ideas. I kept a backup copy."

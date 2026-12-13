@@ -12,6 +12,7 @@ to a link that carries a random key kept in Rose's data folder.
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import secrets
@@ -36,7 +37,7 @@ class Page:
 
 
 class Pages:
-    def __init__(self, port: int = 8766, phone_port: int = 8767) -> None:
+    def __init__(self, port: int = 8770, phone_port: int = 8771) -> None:
         self.port = port
         self.phone_port = phone_port
         self.pages: dict[str, Page] = {}
@@ -90,7 +91,7 @@ class Pages:
             if phone and not secrets.compare_digest(request.query.get("key", ""), key):
                 raise web.HTTPForbidden(text="Wrong or missing key.")
             items = "".join(
-                f'<li><a href="/p/{p.name}{"?key=" + key if phone else ""}">{p.title}</a></li>'
+                f'<li><a href="/p/{html.escape(p.name)}{"?key=" + key if phone else ""}">{html.escape(p.title)}</a></li>'
                 for p in self.pages.values()
                 if (p.phone_ok or not phone) and not p.name.endswith("_model"))
             return web.Response(text=f"<h1>Rose</h1><ul>{items}</ul>", content_type="text/html")
@@ -103,7 +104,17 @@ class Pages:
             return web.Response(text=json.dumps(find(request).state, default=str),
                                 content_type="application/json", headers={"Cache-Control": "no-store"})
 
-        app = web.Application()
+        allowed_hosts = {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}
+
+        @web.middleware
+        async def only_local_names(request, handler):  # noqa: ANN001, ANN202
+            # Stops a web page from reading Rose's pages through DNS rebinding. The phone
+            # server can't know its own address, so it relies on its secret key instead.
+            if not phone and request.host not in allowed_hosts:
+                raise web.HTTPForbidden(text="Wrong host.")
+            return await handler(request)
+
+        app = web.Application(middlewares=[only_local_names])
         app.router.add_get("/", index)
         app.router.add_get("/p/{name}", show)
         app.router.add_get("/p/{name}/state.json", state)
@@ -114,7 +125,11 @@ class Pages:
 
         runner = web.AppRunner(self._app(False))
         await runner.setup()
-        await web.TCPSite(runner, "127.0.0.1", self.port).start()
+        try:
+            await web.TCPSite(runner, "127.0.0.1", self.port).start()
+        except OSError:
+            await runner.cleanup()
+            raise
         self.runners.append(runner)
         if phone:
             await self.start_phone()
@@ -126,7 +141,11 @@ class Pages:
             return
         runner = web.AppRunner(self._app(True))
         await runner.setup()
-        await web.TCPSite(runner, "0.0.0.0", self.phone_port).start()  # noqa: S104 - owner switch, keyed, read-only
+        try:
+            await web.TCPSite(runner, "0.0.0.0", self.phone_port).start()  # noqa: S104 - owner switch, keyed, read-only
+        except OSError:
+            await runner.cleanup()
+            raise
         self.runners.append(runner)
         self.phone_on = True
         log.info("Phone HUD on port %s", self.phone_port)

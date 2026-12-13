@@ -80,6 +80,40 @@ def match_failed_unlock(line: str) -> str | None:
     return None
 
 
+# One wrong console password logs a pam_unix(login:auth) line and, after PAM's fail delay,
+# a "FAILED LOGIN ... Authentication failure" line from login itself. Count the pair once.
+LOGIN_PAIR_WINDOW = 5.0
+_PAM_TTY = re.compile(r"\btty=(\S*)")
+_FL_TTY = re.compile(r"\bon '([^']*)'", re.IGNORECASE)
+
+
+def _login_tty(line: str) -> str:
+    m = _FAILED_LOGIN.search(line) and _FL_TTY.search(line) or _PAM_TTY.search(line)
+    tty = m.group(1) if m else ""
+    return tty.removeprefix("/dev/")
+
+
+class LoginPairer:
+    """Says whether a matched line is a new wrong password (True) or the second
+    line of a console login failure that was already counted (False)."""
+
+    def __init__(self, window: float = LOGIN_PAIR_WINDOW, clock=time.monotonic) -> None:  # noqa: ANN001
+        self.window, self.clock = window, clock
+        self.open: tuple[str, str, float] | None = None  # counted login line still waiting for its partner
+
+    def count(self, line: str, service: str) -> bool:
+        if service != "login":
+            return True
+        kind = "failed_login" if _FAILED_LOGIN.search(line) else "pam"
+        tty, now, o = _login_tty(line), self.clock(), self.open
+        if (o and o[0] != kind and now - o[2] <= self.window
+                and (not o[1] or not tty or o[1] == tty)):
+            self.open = None
+            return False
+        self.open = (kind, tty, now)
+        return True
+
+
 # -- Windows -------------------------------------------------------------------------------
 _EVENT_SPLIT = re.compile(r"^Event\[\d+\]:\s*$", re.MULTILINE)
 # 2 = at the keyboard, 7 = unlocking the screen, 11 = cached at the keyboard.
@@ -186,6 +220,7 @@ class Intruder(Skill):
         self.last_alert = 0.0
         self.pending_tries = 0
         self._seen_win: set[str] = set()
+        self._pairer = LoginPairer()
         self.folder = paths.data_dir() / "intruder"
         self.store = JsonFile(self.folder / "log.json", [])
 
@@ -249,7 +284,7 @@ class Intruder(Skill):
                                      "group so I can see the lock screen.")
                         continue
                     service = match_failed_unlock(line)
-                    if service:
+                    if service and self._pairer.count(line, service):
                         await self.on_failure(service)
                     if not self._on():
                         break
@@ -315,7 +350,9 @@ class Intruder(Skill):
             if code == 0:
                 answer = parse_locked_hint(out)
             if answer is not True:
-                code, _, _ = await run("pgrep", "-x", "hyprlock|swaylock|i3lock|gtklock|waylock|kscreenlocker_greet",
+                # kscreenlocker_greet's process name is cut to 15 characters by the kernel.
+                code, _, _ = await run("pgrep", "-x",
+                                       "hyprlock|swaylock|i3lock|gtklock|waylock|kscreenlocker_g",
                                        timeout=5)
                 if code == 0:
                     return True

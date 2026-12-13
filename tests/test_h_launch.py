@@ -121,7 +121,7 @@ async def test_skill_uses_cache_and_speaks(monkeypatch):
 
     await skill.start()
     assert ctx.extras["brief_hooks"]["launch_control"] == skill.brief_line
-    assert (await skill.brief_line()).startswith("Launch today: SpaceX's")
+    assert (await skill.brief_line()).startswith(("Launch today: SpaceX's", "Launch tomorrow: SpaceX's"))
     await skill.stop()
     assert "launch_control" not in ctx.extras["brief_hooks"]
 

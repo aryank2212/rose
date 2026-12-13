@@ -157,6 +157,9 @@ def total_bytes(counters: dict[str, tuple[int, int]]) -> int:
     return sum(rx + tx for name, (rx, tx) in counters.items() if not name.startswith(skip))
 
 
+ODD_ADAPT = 3  # odd traffic samples in a row before they count as the new normal
+
+
 def traffic_odd(history: list[float], rate: float, factor: float = 5.0, min_samples: int = 3,
                 floor: float = 256_000.0) -> bool:
     """True when ``rate`` (bytes per second) is ``factor`` times the recent average.
@@ -258,6 +261,7 @@ class ThreatBoard(Skill):
                               {"ports": [], "baseline_saved": 0, "announced_ports": []})
         self.last_sample: tuple[float, int] | None = None
         self.rates: list[float] = []
+        self._odd_run = 0  # odd traffic samples in a row
         self.last_report: dict | None = None
         self._told: dict[str, float] = {}
 
@@ -331,7 +335,10 @@ class ThreatBoard(Skill):
             return None, False  # first sample or counters reset
         rate = (total - prev[1]) / (now - prev[0])
         odd = traffic_odd(self.rates, rate, float(self._cfg("traffic_factor")))
-        if not odd:  # a spike shouldn't raise the average it is judged against
+        # A short spike shouldn't raise the average it is judged against, but a lasting
+        # new normal should: after ODD_ADAPT odd samples in a row they join the baseline.
+        self._odd_run = self._odd_run + 1 if odd else 0
+        if not odd or self._odd_run >= ODD_ADAPT:
             self.rates = (self.rates + [rate])[-12:]
         return rate, odd
 

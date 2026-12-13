@@ -16,11 +16,12 @@ import asyncio
 import ipaddress
 import json
 import re
+import socket
 import time
 from datetime import date, datetime
 from html import unescape
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from ..core.paths import data_dir
 from ..core.skills import Skill
@@ -30,6 +31,8 @@ from ..core.tools import tool
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/124.0 Safari/537.36")
 MAX_PAGE = 4_000_000
+MAX_REDIRECTS = 5
+NOT_PUBLIC = "I only watch prices on public shop pages."
 NEVER_BUY = "I never buy, add to cart or log in anywhere; I only watch the price."
 
 _AMOUNT = re.compile(r"\d[\d,]*(?:\.\d{1,2})?")
@@ -189,8 +192,56 @@ def check_url(url: str) -> str | None:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return None
-    if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-        return "I only watch prices on public shop pages."
+    if ip_blocked(ip):
+        return NOT_PUBLIC
+    return None
+
+
+def ip_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """True for addresses that aren't on the public internet."""
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        ip = mapped
+    return (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast
+            or ip.is_unspecified)
+
+
+class NotPublic(Exception):
+    """The link (or a redirect) leads to a private, local or unknown address."""
+
+
+async def public_url_problem(url: str, resolver=None) -> str | None:  # noqa: ANN001
+    """check_url, plus: the host name must resolve only to public addresses.
+    ``resolver(host, port)`` returns getaddrinfo-style tuples (for tests)."""
+    problem = check_url(url)
+    if problem:
+        return problem
+    p = urlparse(url.strip())
+    host = p.hostname or ""
+    try:
+        ipaddress.ip_address(host)
+        return None  # a literal address was already checked
+    except ValueError:
+        pass
+    port = p.port or (443 if p.scheme == "https" else 80)
+    if resolver is None:
+        loop = asyncio.get_running_loop()
+
+        async def resolver(h: str, prt: int):  # noqa: ANN202
+            return await loop.getaddrinfo(h, prt, type=socket.SOCK_STREAM)
+    try:
+        infos = await resolver(host, port)
+    except (OSError, UnicodeError):
+        return "I couldn't find that shop's site."
+    if not infos:
+        return "I couldn't find that shop's site."
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])
+        except (ValueError, IndexError, TypeError):
+            return NOT_PUBLIC
+        if ip_blocked(ip):
+            return NOT_PUBLIC
     return None
 
 
@@ -228,6 +279,7 @@ class PriceWatch(Skill):
         super().__init__(ctx)
         self.file = JsonFile(data_dir() / "price_watch.json", {"items": [], "last_day": ""})
         self.loop_task: asyncio.Task | None = None
+        self._resolver = None  # tests swap in a fake getaddrinfo
 
     async def start(self) -> None:
         self.loop_task = self.ctx.task(self._daily())
@@ -242,12 +294,21 @@ class PriceWatch(Skill):
         timeout = float(self.ctx.settings.get("price", "timeout"))
         headers = {"User-Agent": UA, "Accept": "text/html,application/xhtml+xml",
                    "Accept-Language": "en-IN,en;q=0.9"}
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers=headers) as client:
-            r = await client.get(url)
-            r.raise_for_status()
-            if len(r.content) > MAX_PAGE:
-                raise RuntimeError("page too big")
-            return r.text
+        # Redirects are followed by hand so each new address is checked before it is opened.
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, headers=headers) as client:
+            for _ in range(MAX_REDIRECTS + 1):
+                problem = await public_url_problem(url, self._resolver)
+                if problem:
+                    raise NotPublic(problem)
+                r = await client.get(url)
+                if r.is_redirect and r.headers.get("location"):
+                    url = urljoin(str(r.url), r.headers["location"])
+                    continue
+                r.raise_for_status()
+                if len(r.content) > MAX_PAGE:
+                    raise RuntimeError("page too big")
+                return r.text
+            raise RuntimeError("too many redirects")
 
     async def _read(self, url: str) -> tuple[float, str | None, str] | None:
         page = await self._fetch(url)
@@ -271,6 +332,8 @@ class PriceWatch(Skill):
             return "I'm already watching that one."
         try:
             got = await self._read(url)
+        except NotPublic as exc:
+            return str(exc)
         except Exception:  # noqa: BLE001
             return "I couldn't open that page right now. The shop may be blocking me; try again later."
         if got is None:
@@ -327,7 +390,16 @@ class PriceWatch(Skill):
                 continue
             price, currency, _ = got
             cur = currency or item.get("currency")
-            kind = decide_alert(item.get("price"), price, item.get("target"))
+            target = item.get("target")
+            kind = decide_alert(item.get("price"), price, target)
+            if kind == "target":
+                told = item.get("target_alerted")
+                if told is not None and price >= float(told) - 0.005:
+                    kind = None  # already told at this price; only a further drop counts
+                else:
+                    item["target_alerted"] = price
+            elif target is not None and price > target:
+                item.pop("target_alerted", None)  # back above target: the next dip is news again
             if kind == "target":
                 alerts.append(f"{item['name']} is now {say_price(price, cur)}, at or under your target.")
             elif kind == "drop":

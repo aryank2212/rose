@@ -259,7 +259,8 @@ class Rose:
         try:
             await pages.start(phone=bool(self.settings.get("owner_only", "phone_hud")))
         except OSError as exc:
-            log.warning("Rose's pages couldn't start: %s", exc)
+            log.warning("Rose's pages couldn't start on port %s: %s", pages.port, exc)
+            self.ctx.show("mode", f"Rose's pages couldn't use port {pages.port}. Change [pages] port in settings.")
 
     async def _first_check(self) -> None:
         from .skills.selfcheck import run_checks

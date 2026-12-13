@@ -137,6 +137,9 @@ def check_forged(code: str, existing_tools: set[str] | list[str], existing_skill
                 problems.append("it imports a risky part of os")
         elif isinstance(n, ast.Call):
             name = getattr(n.func, "id", None) or getattr(n.func, "attr", None)
+            if name in ("getattr", "setattr", "delattr", "hasattr") and len(n.args) > 1 \
+                    and isinstance(n.args[1], ast.Constant) and n.args[1].value in RESTRICTED_ATTRS:
+                problems.append(f"it reaches into {n.args[1].value}")
             if name in LISTENER_CALLS:
                 problems.append(f"it opens a network listener ({name})")
             for k in n.keywords:
@@ -186,6 +189,18 @@ def check_forged(code: str, existing_tools: set[str] | list[str], existing_skill
 def preview(code: str, lines: int = 40) -> str:
     rows = code.splitlines()
     return "\n".join(rows[:lines]) + (f"\n... ({len(rows) - lines} more lines)" if len(rows) > lines else "")
+
+
+def approval_code(code: str, full_up_to: int = 60, head: int = 40) -> str:
+    """What the install card shows: the whole file when it is short, otherwise its length, every import
+    line and the first lines, so nothing that matters is hidden from the owner (pure)."""
+    rows = code.rstrip("\n").splitlines()
+    if len(rows) <= full_up_to:
+        return "\n".join(rows)
+    imports = [r.strip() for r in rows if r.lstrip().startswith(("import ", "from "))]
+    return (f"{len(rows)} lines. Every import line:\n" + ("\n".join(imports) or "(none)") +
+            f"\n\nFirst {head} lines:\n" + "\n".join(rows[:head]) +
+            f"\n... and {len(rows) - head} more lines")
 
 
 class SkillForge(Skill):
@@ -265,8 +280,8 @@ class SkillForge(Skill):
             dest.write_text(code, encoding="utf-8")
 
         ran, _ = await self.ctx.guard.run(
-            Action("install", f"Install the new skill {name}", {"name": name, "file": str(dest),
-                                                                  "code": preview(code)}), install)
+            Action("install", f"Install the new skill {name}:\n{approval_code(code)}",
+                   {"name": name, "file": str(dest), "code": code}), install)
         if not ran:
             return "Okay, I didn't install it. The draft is still there."
         self.ctx.activity.record("forge", f"Installed forged skill {name}")

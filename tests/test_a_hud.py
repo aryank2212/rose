@@ -284,7 +284,7 @@ async def test_hud_falls_back_to_page(monkeypatch):
         monkeypatch.setattr("rose.desktop.extras.open_path", opened.append)
         get_pages(ctx).runners.append(object())
         assert await sk.hud_show() == "The HUD is open in your browser."
-        assert opened == ["http://127.0.0.1:8766/p/hud"]
+        assert opened == ["http://127.0.0.1:8770/p/hud"]
         assert get_pages(ctx).state("hud")["on"] is True
         await sk.hud_hide()
     finally:
@@ -308,7 +308,7 @@ async def test_phone_hud_link_respects_owner_switch(monkeypatch):
         key = pages.phone_key()
         assert reply == "The link is on your screen. Open it on your phone while it's on the same Wi-Fi."
         assert key not in reply
-        assert any(k == "phone_hud" and f"http://192.168.1.5:8767/p/hud?key={key}" in v for k, v in ctx.shown)
+        assert any(k == "phone_hud" and f"http://192.168.1.5:8771/p/hud?key={key}" in v for k, v in ctx.shown)
         assert key not in str(pages.state("hud"))
     finally:
         await sk.hide_hud()

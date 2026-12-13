@@ -67,9 +67,11 @@ def test_extract_code_from_fence_and_plain():
 
 
 def test_preview_shows_first_lines():
-    code = "\n".join(f"x{i} = {i}" for i in range(10))
+    code = "\n".join(f"x{i} = {i}" for i in range(40))
     p = rn.preview(code)
-    assert p.startswith("x0 = 0") and "6 more lines" in p
+    assert p.startswith("x0 = 0") and "x19 = 19" in p and "x20" not in p and "and 20 more lines" in p
+    short = "\n".join(f"x{i} = {i}" for i in range(10))
+    assert rn.preview(short) == short  # a short program is shown whole
 
 
 def test_guard_always_asks_for_generated_code():

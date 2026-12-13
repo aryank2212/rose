@@ -146,6 +146,23 @@ def describe(launch: dict, now: datetime | None = None) -> str:
             f"{format_countdown((t - now).total_seconds())}.{sure}")
 
 
+def day_word(t: datetime, now: datetime) -> str:
+    """The word for t's day: today, tomorrow or its weekday, by local calendar date (not a 24-hour window)."""
+    local, today = t.astimezone(), now.astimezone().date()
+    days = (local.date() - today).days
+    return "today" if days == 0 else "tomorrow" if days == 1 else f"{local:%A}"
+
+
+def brief_text(launches: list[dict], now: datetime) -> str:
+    """The morning brief line: the first watched launch in the next 24 hours, labeled by its
+    local date ("Launch today", "Launch tomorrow", else the weekday), or nothing."""
+    for launch in launches:
+        t = parse_time(launch.get("net", ""))
+        if t is not None and (t - now).total_seconds() < 86400:
+            return f"Launch {day_word(t, now)}: {describe(launch, now)}"
+    return ""
+
+
 def short_provider(provider: str) -> str:
     if provider_matches(provider, "isro"):
         return "ISRO"
@@ -279,9 +296,7 @@ class LaunchControl(Skill):
             found = await self._watched()
         except Exception:  # noqa: BLE001
             return ""
-        now = datetime.now(timezone.utc)
-        soon = [x for x in found if (parse_time(x["net"]) - now).total_seconds() < 86400]
-        return f"Launch today: {describe(soon[0], now)}" if soon else ""
+        return brief_text(found, datetime.now(timezone.utc))
 
     async def _alerts(self) -> None:
         told_order = [str(k) for k in self.told_file.load()]

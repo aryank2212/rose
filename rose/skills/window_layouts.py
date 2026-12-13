@@ -143,6 +143,18 @@ def frac_rect(frac: tuple[float, float, float, float], area: Rect, gap: int = 0)
     return x0 + gap, y0 + gap, max(50, x1 - x0 - 2 * gap), max(50, y1 - y0 - 2 * gap)
 
 
+def load_frac(value: object) -> tuple[float, float, float, float]:
+    """A saved fraction list, made safe: numbers in 0..1 that stay on the screen."""
+    try:
+        fx, fy, fw, fh = (float(v) for v in value)  # type: ignore[union-attr]
+    except (TypeError, ValueError):
+        return 0.0, 0.0, 1.0, 1.0
+    vals = [v if v == v and abs(v) != float("inf") else 0.0 for v in (fx, fy, fw, fh)]  # no NaN or inf
+    fx, fy, fw, fh = (min(max(v, 0.0), 1.0) for v in vals)
+    fx, fy = min(fx, 0.95), min(fy, 0.95)
+    return fx, fy, min(max(fw, 0.05), 1.0 - fx), min(max(fh, 0.05), 1.0 - fy)
+
+
 def rect_to_frac(rect: Rect, area: Rect) -> list[float]:
     ax, ay, aw, ah = area
     x, y, w, h = rect
@@ -346,7 +358,8 @@ class WindowLayouts(Skill):
         wins = [p for p in wins if not p.minimized and p.rect[2] > 0 and p.rect[3] > 0]
         if not wins:
             return "There are no windows on this screen to save."
-        entries = [{"app": p.window.app, "title": p.window.title[:80], "frac": rect_to_frac(p.rect, area)}
+        entries = [{"app": p.window.app, "title": p.window.title[:80], "frac": rect_to_frac(p.rect, area),
+                    **({"maximized": True} if p.maximized else {})}
                    for p in wins]
         data = self._layouts()
         replaced = key in data
@@ -390,8 +403,10 @@ class WindowLayouts(Skill):
                 continue
             free.remove(hit)
             before.append(Placed(**{**hit.__dict__, "extra": {}}))
-            frac = tuple(float(v) for v in e.get("frac", [0, 0, 1, 1]))
-            await mover.move(hit, frac_rect(frac, area, self._gap()))  # type: ignore[arg-type]
+            frac = load_frac(e.get("frac", [0, 0, 1, 1]))
+            await mover.move(hit, frac_rect(frac, area, self._gap()))
+            if e.get("maximized") is True:
+                await mover.maximize(hit)
             placed += 1
         if not placed:
             return f"None of the windows from the {key} layout are open."

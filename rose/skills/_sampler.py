@@ -58,6 +58,21 @@ class Sampler:
             return m.hwmon_max_temp()
         return None
 
+    def cpu_temp(self) -> float | None:
+        """CPU package temperature: psutil's coretemp / k10temp / cpu_thermal, else /sys thermal zones."""
+        try:
+            import psutil  # noqa: PLC0415
+
+            temps = psutil.sensors_temperatures() if hasattr(psutil, "sensors_temperatures") else {}
+            t = m.pick_cpu_temp(temps)
+            if t is not None:
+                return round(t, 1)
+        except Exception:  # noqa: BLE001 - psutil missing or no sensor
+            pass
+        if self.ctx.platform == "linux":
+            return m.thermal_zone_cpu_temp()
+        return None
+
     def battery(self) -> dict | None:
         """{"battery": percent, "plugged": bool, "watts": draw or None, "secsleft": seconds or None}."""
         if self.ctx.platform == "linux":
@@ -118,7 +133,7 @@ class Sampler:
         return {
             "ts": time.time(), "cpu": cpu, "ram": ram, "gpu_temp": await self.gpu_temp(),
             "battery": b.get("battery"), "plugged": b.get("plugged"),
-            "laptop_w": laptop_w, "anton_w": await self.anton_watts(),
+            "laptop_w": laptop_w, "anton_w": await self.anton_watts(), "cpu_temp": self.cpu_temp(),
         }
 
 

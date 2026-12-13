@@ -180,7 +180,9 @@ class Personality(Skill):
         self.publish()
 
     async def stop(self) -> None:
+        # Clear the text and tell the app, so the base system prompt comes back.
         self.ctx.extras.pop("personality_prompt", None)
+        self.ctx.bus.emit_soon("personality.changed", source=self.name, prompt="")
 
     def _save(self, levels: dict[str, int]) -> None:
         data = self.file.load()

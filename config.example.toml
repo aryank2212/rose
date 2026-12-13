@@ -574,6 +574,6 @@ cooldown_minutes = 120
 
 [pages]
 # Port of Rose's own pages (HUD, workbench, maps) on this laptop.
-port = 8766
+port = 8770
 # Port your phone uses for the HUD when the owner switch allows it.
-phone_port = 8767
+phone_port = 8771

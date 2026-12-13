@@ -142,6 +142,11 @@ class Hud(Skill):
         self.feed_task: asyncio.Task | None = None
         self._last_page = 0.0
         self._loop: asyncio.AbstractEventLoop | None = None
+        # Each show bumps the generation. A right-click close remembers the generation it
+        # closed, so a late hide can't undo a newer show, and draws for the closed
+        # generation don't reopen the window before the hide runs.
+        self._gen = 0
+        self._closed_gen = -1
         # Touched only in the Tk thread:
         self._win: Any = None
         self._canvas: Any = None
@@ -195,8 +200,8 @@ class Hud(Skill):
         if self.window_on:
             call = self.ctx.extras.get("tk_call")
             if call:
-                state = dict(self.state)
-                call(lambda root: self._draw(root, state))
+                state, gen = dict(self.state), self._gen
+                call(lambda root: self._draw(root, state, gen))
         every = float(self.ctx.settings.get("hud", "refresh_seconds") or 2.0)
         if force_page or time.monotonic() - self._last_page >= every:
             self._set_page(self.state)
@@ -238,8 +243,10 @@ class Hud(Skill):
         canvas.bind("<Button-3>", lambda _e: self._closed_by_click())
         self._win, self._canvas = win, canvas
 
-    def _draw(self, root: Any, state: dict[str, Any]) -> None:
-        if not self.window_on:
+    def _draw(self, root: Any, state: dict[str, Any], gen: int | None = None) -> None:
+        if not self.window_on or self._closed_gen == self._gen:
+            return
+        if gen is not None and gen != self._gen:
             return
         if self._canvas is None:
             self._open_window(root)
@@ -259,19 +266,26 @@ class Hud(Skill):
             call(self._destroy_window)
 
     def _closed_by_click(self) -> None:
+        gen = self._gen
+        self._closed_gen = gen
         self._destroy_window()
         if self._loop:
-            self._loop.call_soon_threadsafe(self._hide_now)
+            self._loop.call_soon_threadsafe(self._hide_now, gen)
 
     # -- show / hide ------------------------------------------------------------------
-    def _hide_now(self) -> None:
+    def _hide_now(self, gen: int | None = None) -> None:
+        if gen is not None and gen != self._gen:
+            return  # a newer show happened after this close; leave it showing
         self.on = self.window_on = self.phone_feed = False
         self.state = {"on": False}
         self._set_page(self.state)
 
     async def show_hud(self) -> str:
+        if self.on and self._closed_gen == self._gen:
+            self._hide_now()  # closed by a right-click whose hide hasn't run yet
         if self.on:
             return "The HUD is already on."
+        self._gen += 1
         call = self.ctx.extras.get("tk_call")
         if call:
             self.on = self.window_on = True
