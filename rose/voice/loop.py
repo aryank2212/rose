@@ -104,6 +104,9 @@ class VoiceLoop:
         self.last_request = ""
         self.last_request_at = -1e9
         self._guest_chat: Conversation | None = None
+        # Questions asked aloud by ask_aloud that still wait for allow or deny.
+        self._asking: set[str] = set()
+        ctx.guard.closed_listeners.append(self._question_closed)
 
         ctx.bus.on("notice", self._on_notice)
         ctx.bus.on("stop", self._on_stop)
@@ -200,7 +203,13 @@ class VoiceLoop:
                 self._loud_while_speaking = 0
             if self._loud_while_speaking >= 8:
                 self._loud_while_speaking = 0
-                self.interrupt()
+                if self._asking_open():
+                    # Talking over the Allow question is the answer, not a stop:
+                    # cut the question short and listen, but keep the task alive.
+                    self.speech.stop()
+                    self._listen_for_answer()
+                else:
+                    self.interrupt()
         elif mode is Mode.SPEAKING:
             return  # without barge-in, ignore the mic while she talks
         utterance = self.seg.feed(frame)
@@ -210,6 +219,7 @@ class VoiceLoop:
             self.state.mode is Mode.LISTENING
             and not self.seg.active
             and not self._lock.locked()
+            and not self._asking_open()
             and self.clock() > self.deadline
             and not self.ctx.extras.get("dictation")
         ):
@@ -243,8 +253,50 @@ class VoiceLoop:
         else:
             first = str(action.summary).strip().splitlines()[0] if str(action.summary).strip() else "this"
             line = f"Before I do it: {first.rstrip(':.')}. The details are on the screen. Say allow or deny."
+        self._asking.add(action.id)
         await self.speech.say(line)
+        if action.id in self.ctx.guard.pending:
+            # The answer is spoken: hear it even if an answer sentence left Rose
+            # in SPEAKING (barge-in would cancel the task, no barge-in ignores the mic).
+            self._listen_for_answer()
+        else:
+            self._asking.discard(action.id)  # answered elsewhere while she was asking
         return None
+
+    def _spoken_question(self) -> str | None:
+        """The oldest open question Rose asked out loud (the notch also answers the oldest).
+
+        A spoken yes/no answers only a question that was asked aloud: questions shown
+        only on the phone, the web page or the notch (or asked while Rose may not speak)
+        are not answered by a "yes" meant for something else, such as the notices offer."""
+        return next((a for a in self.ctx.guard.pending if a in self._asking), None)
+
+    def _asking_open(self) -> bool:
+        pending = self.ctx.guard.pending
+        return any(a in pending for a in self._asking)
+
+    def _listen_for_answer(self) -> None:
+        if self.state.mode in (Mode.MUTED, Mode.LISTENING):
+            return
+        self.state.to(Mode.LISTENING, "approval question")
+        self.deadline = self.clock() + self.follow_up
+        self.ctx.show("listening", "")
+
+    def _back_to_work(self) -> None:
+        """After the Allow question closes mid-task, Rose is working again, not listening."""
+        if self._working() and self.state.mode is Mode.LISTENING and not self.speech.speaking:
+            self.state.to(Mode.THINKING, "approval answered")
+            self.ctx.show("thinking", "")
+
+    def _working(self) -> bool:
+        """A request is still running (and isn't being cancelled by a stop)."""
+        t = self._task
+        return t is not None and not t.done() and not t.cancelling()
+
+    def _question_closed(self, action_id: str) -> None:
+        if action_id in self._asking:
+            self._asking.discard(action_id)
+            self._back_to_work()
 
     # -- utterances ---------------------------------------------------------------
     async def handle(self, audio: np.ndarray) -> None:
@@ -258,11 +310,12 @@ class VoiceLoop:
         if mode is Mode.THINKING:
             text = await self.quick_stt.transcribe(audio)
             said = normalize(text)
-            if self.ctx.guard.pending and (said in ALLOW_WORDS or said in DENY_WORDS):
-                # Rose is waiting on your Allow in the middle of a task.
+            asked = self._spoken_question()
+            if asked and (said in ALLOW_WORDS or said in DENY_WORDS):
+                # Rose asked out loud for your Allow in the middle of a task.
                 if self.voice_id and not self.voice_id.is_owner(audio):
                     return
-                self.ctx.guard.answer(self.ctx.guard.pending[-1], said in ALLOW_WORDS)
+                self.ctx.guard.answer(asked, said in ALLOW_WORDS)
             elif said in STOP_WORDS:
                 self.interrupt()
             return
@@ -381,10 +434,16 @@ class VoiceLoop:
             self.state.to(Mode.ASLEEP, "you said that's all")
             self.ctx.show("asleep", "")
             return
-        if self.ctx.guard.pending and (said in ALLOW_WORDS or said in DENY_WORDS):
-            self.ctx.guard.answer(self.ctx.guard.pending[-1], said in ALLOW_WORDS)
+        asked = self._spoken_question()
+        if asked and (said in ALLOW_WORDS or said in DENY_WORDS):
+            self.ctx.guard.answer(asked, said in ALLOW_WORDS)
             await self.say("Allowed." if said in ALLOW_WORDS else "Okay, I won't.")
-            self._listen_again()
+            if self._working():
+                # The request that asked is still running: back to work, not a new conversation turn.
+                if self.state.mode is Mode.SPEAKING and not self.speech.speaking:
+                    self.state.to(Mode.THINKING, "approval answered")
+            else:
+                self._listen_again()
             return
         if self._awaiting_notices:
             self._awaiting_notices = False

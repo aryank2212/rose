@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, AsyncIterator
 
-from .base import Brain, BrainError, Message, TextChunk, ToolCall, args_to_dict
+from .base import Brain, BrainError, Message, RawTurn, TextChunk, ToolCall, args_to_dict
 
 
 class GeminiBrain(Brain):
@@ -24,7 +24,6 @@ class GeminiBrain(Brain):
         self.client = genai.Client(api_key=api_key)
         self.model = model
         self.temperature = temperature
-        self.last_raw: Any = None
 
     def _contents(self, history: list[Message]) -> list[Any]:
         from google.genai import types
@@ -55,10 +54,9 @@ class GeminiBrain(Brain):
 
     async def stream(
         self, system: str, history: list[Message], tools: list[dict[str, Any]]
-    ) -> AsyncIterator[TextChunk | ToolCall]:
+    ) -> AsyncIterator[TextChunk | ToolCall | RawTurn]:
         from google.genai import types
 
-        self.last_raw = None
         config = types.GenerateContentConfig(
             system_instruction=system or None,
             temperature=self.temperature,
@@ -88,7 +86,8 @@ class GeminiBrain(Brain):
         except Exception as exc:  # noqa: BLE001 - turn SDK errors into one readable kind
             raise BrainError(_explain(exc)) from exc
         if model_parts:
-            self.last_raw = types.Content(role="model", parts=model_parts)
+            # Per-call: yielded with the turn, never kept on the shared brain object.
+            yield RawTurn(types.Content(role="model", parts=model_parts))
 
 
     async def see(self, prompt: str, image: bytes, mime: str = "image/png", system: str = "") -> str:

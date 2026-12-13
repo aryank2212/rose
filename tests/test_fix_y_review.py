@@ -97,7 +97,6 @@ async def test_ocr_never_uploads_when_tesseract_ran(monkeypatch, tmp_path):
     img = tmp_path / "s.png"
     img.write_bytes(b"x")
     assert await _ocr.read_text(None, img) == ("", "tesseract")
-    assert await _ocr.read_text(None, img, prefer_vision=True) == ("", "tesseract")
     assert sent == []
     monkeypatch.setattr(_ocr, "_tesseract", lambda path, lang="eng": None)  # not installed
     assert await _ocr.read_text(None, img) == ("cloud text", "vision")

@@ -66,12 +66,26 @@ class SkillManager:
         self._file_skills: dict[Path, list[str]] = {}
         self._watch_task: asyncio.Task[None] | None = None
 
-    async def add(self, skill: Skill) -> bool:
+    async def add(self, skill: Skill, *, user: bool = False) -> bool:
+        """Load a skill. A ``user`` skill (your skills folder or a plugin) may not
+        take the name of a skill that is already loaded, or of a tool another
+        skill owns: it would replace that one without stopping it."""
         name = skill.name or type(skill).__name__.lower()
         if skill.platforms and self.ctx.platform not in skill.platforms:
             return False
+        if user and name in self.skills:
+            log.warning("Skill %s from your skills folder not loaded: a skill with that name is already loaded", name)
+            return False
         try:
-            for t in collect(skill, owner_skill=name):
+            tools = list(collect(skill, owner_skill=name))
+            if user:
+                clash = [t.name for t in tools
+                         if (old := self.ctx.tools.get(t.name)) is not None and old.owner_skill != name]
+                if clash:
+                    log.warning("Skill %s from your skills folder not loaded: tool %s already belongs to another skill",
+                                name, ", ".join(clash))
+                    return False
+            for t in tools:
                 self.ctx.tools.add(t)
             await skill.start()
         except Exception as exc:  # noqa: BLE001
@@ -145,7 +159,7 @@ class SkillManager:
         names = []
         for cls in _skill_classes(module):
             skill = cls(self.ctx)
-            if await self.add(skill):
+            if await self.add(skill, user=True):
                 names.append(skill.name or cls.__name__.lower())
         self._file_skills[path] = names
         for n in names:

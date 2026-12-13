@@ -77,7 +77,7 @@ SCHEMA: dict[str, dict[str, tuple[type | tuple[type, ...], Any, str]]] = {
     },
     "owner_only": {
         "auto_texter": (bool, False, "Let Rose reply to messages on her own. Owner-only."),
-        "auto_texter_contacts": (list, [], "Who the auto-texter may answer. Empty means nobody."),
+        "auto_texter_contacts": (list, [], "Who the auto-texter may answer, by number or Instagram handle. Names people give themselves don't count. Empty means nobody."),
         "webcam": (bool, False, "Allow Rose to use the webcam. Owner-only."),
         "reply_style": (str, "like_me", "like_me (write as you) or plain. Owner-only."),
         "gestures": (bool, False, "Hand gestures through the webcam (needs webcam on too). Owner-only."),

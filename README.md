@@ -56,7 +56,16 @@ Then:
 
 **WhatsApp** uses [GOWA](https://github.com/aldinokemal/go-whatsapp-web-multidevice),
 running on your laptop or homelab at `http://127.0.0.1:3000` by default. Set its
-webhook to `http://127.0.0.1:8766/gowa` so Rose sees incoming messages.
+webhook to `http://127.0.0.1:8766/gowa` so Rose sees incoming messages, and give
+GOWA a webhook secret (`WHATSAPP_WEBHOOK_SECRET`). Put the same value in
+`GOWA_WEBHOOK_SECRET` in `secrets.env`: Rose refuses `/gowa` calls without a
+valid signature, and refuses all of them while that secret is empty. The
+messaging server answers only to `127.0.0.1:8766` or `localhost:8766`, so point
+GOWA at one of those (not a LAN or Docker host name).
+
+The **auto-texter** answers only people on its list by number (or Instagram
+username), or by a name you gave them yourself. The name someone sets on their
+own WhatsApp profile never counts.
 
 The **WhatsApp Web backup**: open `chrome://extensions`, turn on Developer mode,
 press Load unpacked and pick `extension/whatsapp-web`. Run `rose pair` and put
@@ -136,6 +145,23 @@ waits for your Allow. Everything Rose does is written to an activity log.
 
 Some features need an optional package. `rose check` lists which are missing,
 and `pip install "rose[all]"` installs them all.
+
+## Fixed in 0.3.2
+
+Two more full review rounds found 35 more problems, and all of them are fixed:
+
+- Only a short list of read-only shell commands runs without your Allow. Paths, globs, `~`, PowerShell sub-commands and commands that show secrets all ask first.
+- Running a project's tests now asks first, because tests run that project's own code.
+- Plugins and forged skills can't hide code behind an unusual file encoding.
+- The auto-texter answers only numbers or Instagram handles you list, never a name someone gave themselves, and the Allow prompt shows the last digits of a number when the name came from the sender.
+- Saying "allow" aloud, or tapping Allow on your phone, now reaches the right request instead of timing out or approving a different one.
+- The WhatsApp extension checks the open chat correctly for names in Hindi and other scripts.
+- "In 1.5 hours", "tonight at 8" and "move my 3pm to 5pm" now land at the right time.
+- The local messaging server needs its webhook secret and refuses requests from other sites.
+- Tidying Downloads shows you the exact plan before you allow it and never overwrites a file.
+- Undo tells you when it couldn't undo something.
+- Screen translation reads non-English text again.
+- Smaller fixes to the phone HUD, webcam, contacts, homelab tunnels, charts and version checks.
 
 ## Fixed in 0.3.1
 

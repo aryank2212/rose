@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 
@@ -50,6 +52,23 @@ def cmd_settings(_args: argparse.Namespace) -> int:
     return main()
 
 
+@contextlib.contextmanager
+def _no_send_later() -> Iterator[None]:
+    """Set up messaging without the send-later scheduler.
+
+    One-shot commands (check) may run while Rose itself is running; a second
+    scheduler would send due messages twice.
+    """
+    from .messaging.hub import MessagingHub
+
+    original = MessagingHub.start
+    MessagingHub.start = lambda self: None  # type: ignore[method-assign]
+    try:
+        yield
+    finally:
+        MessagingHub.start = original  # type: ignore[method-assign]
+
+
 def cmd_check(_args: argparse.Namespace) -> int:
     from .app import Rose
     from .core.settings import Settings
@@ -58,7 +77,8 @@ def cmd_check(_args: argparse.Namespace) -> int:
     async def go() -> int:
         rose = Rose(Settings.load())
         rose._desktop()  # noqa: SLF001
-        await rose._messaging()  # noqa: SLF001
+        with _no_send_later():
+            await rose._messaging()  # noqa: SLF001
         await rose.skills.load_builtin()
         checks = await run_checks(rose.ctx)
         for c in checks:
@@ -134,8 +154,10 @@ def cmd_pair(_args: argparse.Namespace) -> int:
 
 
 def cmd_import(args: argparse.Namespace) -> int:
-    from .app import Rose
+    from .core.context import Context
     from .core.settings import Settings
+    from .messaging.hub import MessagingHub
+    from .messaging.store import Store
     from .messaging.style import parse_instagram_export, parse_whatsapp_export
 
     path = Path(args.file).expanduser()
@@ -148,20 +170,21 @@ def cmd_import(args: argparse.Namespace) -> int:
     chats = parse_instagram_export(path, me) if is_json else parse_whatsapp_export(path, me)
     app = "instagram" if is_json else "whatsapp"
 
-    async def go() -> None:
-        rose = Rose(settings)
-        await rose._messaging()  # noqa: SLF001
+    # Only the local store is needed: no server, no GOWA, and no send-later
+    # scheduler (Rose may be running and would send due messages twice).
+    store = Store()
+    hub = MessagingHub(Context(settings=settings), store)
+    try:
         for person, rows in chats.items():
             mine = sum(1 for d, _ in rows if d == "out")
             if mine == 0:
                 print(f"{person}: none of the messages are from '{me}'. Use --me with your name as the export shows it.")
                 continue
-            p = rose.ctx.messaging.learn_from_rows(app, person, rows)
+            p = hub.learn_from_rows(app, person, rows)
             lang = "Hinglish" if p.language == "hinglish" else "English"
             print(f"{person}: learned from {mine} of your messages. You usually write {lang} to them.")
-        await rose.stop()
-
-    asyncio.run(go())
+    finally:
+        store.close()
     return 0
 
 

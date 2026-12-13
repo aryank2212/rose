@@ -62,8 +62,11 @@ def pick(matches: list[Match]) -> tuple[Contact | None, list[Contact]]:
         return None, []
     top = matches[0].score
     tied = [m.contact for m in matches if top - m.score < 0.05]
-    # The same person on WhatsApp and Instagram is not a real tie.
-    names = {_norm(c.name) for c in tied}
-    if len(tied) == 1 or len(names) == 1:
+    if len(tied) == 1:
+        return tied[0], []
+    # The same contact showing up twice is not a real tie. Two different
+    # handles that share a display name are different people (one may be a
+    # stranger whose WhatsApp name got saved), so Rose asks.
+    if len({(c.app, c.handle) for c in tied}) == 1:
         return tied[0], []
     return None, tied

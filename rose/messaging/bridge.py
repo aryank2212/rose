@@ -41,6 +41,9 @@ class Bridge:
         self._ws: Any = None
         self._waiting: dict[str, asyncio.Future[dict[str, Any]]] = {}
         self.on_incoming = None  # async fn(app, dict) for messages the extension sees
+        # Incoming handlers run as their own tasks: one that sends a reply through
+        # request() needs this reader loop free to receive the answer.
+        self._tasks: set[asyncio.Task[None]] = set()
 
     @property
     def connected(self) -> bool:
@@ -72,10 +75,20 @@ class Bridge:
                     if not fut.done():
                         fut.set_result(data)
                 elif data.get("op") == "incoming" and self.on_incoming:
-                    await self.on_incoming(data.get("app", "whatsapp"), data)
+                    self._spawn(self.on_incoming(data.get("app", "whatsapp"), data))
         finally:
             if self._ws is ws:
                 self._ws = None
+
+    def _spawn(self, coro: Any) -> None:
+        task = asyncio.get_running_loop().create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._done)
+
+    def _done(self, task: "asyncio.Task[None]") -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            log.warning("Handling a message from the extension failed", exc_info=task.exception())
 
     async def request(self, op: str, timeout: float = 45.0, **args: Any) -> dict[str, Any]:
         if not self.connected:

@@ -18,7 +18,6 @@ class OllamaBrain(Brain):
         self.model = model
         self.url = url.rstrip("/")
         self.temperature = temperature
-        self.last_raw: Any = None
 
     def _messages(self, system: str, history: list[Message]) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
@@ -39,7 +38,6 @@ class OllamaBrain(Brain):
     async def stream(
         self, system: str, history: list[Message], tools: list[dict[str, Any]]
     ) -> AsyncIterator[TextChunk | ToolCall]:
-        self.last_raw = None
         body: dict[str, Any] = {
             "model": self.model,
             "messages": self._messages(system, history),

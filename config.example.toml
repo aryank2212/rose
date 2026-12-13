@@ -67,7 +67,7 @@ country_code = "91"
 [owner_only]
 # Let Rose reply to messages on her own. Owner-only.
 auto_texter = false
-# Who the auto-texter may answer. Empty means nobody.
+# Who the auto-texter may answer, by number or Instagram handle. Names people give themselves don't count. Empty means nobody.
 auto_texter_contacts = []
 # Allow Rose to use the webcam. Owner-only.
 webcam = false

@@ -16,6 +16,21 @@ from ..core.skills import Skill
 from ..core.tools import tool
 
 OFF = "The camera is off. Only you can switch it on, in Rose's settings window."
+CAPTURE_TIMEOUT = 15.0
+
+
+async def _stop(proc: asyncio.subprocess.Process | None) -> None:
+    """Kill the capture if it's still running and wait until it has exited."""
+    if proc is None or proc.returncode is not None:
+        return
+    try:
+        proc.kill()
+    except ProcessLookupError:
+        pass
+    try:
+        await asyncio.wait_for(proc.wait(), 5)
+    except asyncio.TimeoutError:
+        pass
 
 
 def capture_command(out: Path) -> list[str] | None:
@@ -51,11 +66,17 @@ class Webcam(Skill):
             if cmd is None:
                 return "I need ffmpeg (and on Windows, ROSE_CAMERA set to the camera's name) to use the webcam."
             self.ctx.show("camera", "on")
+            proc: asyncio.subprocess.Process | None = None
             try:
                 proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL,
                                                             stderr=asyncio.subprocess.PIPE)
-                _, err = await asyncio.wait_for(proc.communicate(), 15)
+                try:
+                    _, err = await asyncio.wait_for(proc.communicate(), CAPTURE_TIMEOUT)
+                except asyncio.TimeoutError:
+                    return "The camera took too long, so I switched it off."
             finally:
+                # Only say "off" once ffmpeg is really gone (timeout, stop or error).
+                await _stop(proc)
                 self.ctx.show("camera", "off")
             if proc.returncode != 0 or not out.exists():
                 return "The camera didn't give me a picture. " + err.decode(errors="replace")[-200:]

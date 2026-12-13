@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from ..core.settings import Settings
-from .base import Brain, BrainError, Conversation, Message, TextChunk, ToolCall, system_prompt
+from .base import Brain, BrainError, Conversation, Message, RawTurn, TextChunk, ToolCall, system_prompt
 
-__all__ = ["Brain", "BrainError", "Conversation", "Message", "TextChunk", "ToolCall", "make_brain", "system_prompt"]
+__all__ = ["Brain", "BrainError", "Conversation", "Message", "RawTurn", "TextChunk", "ToolCall", "make_brain", "system_prompt"]
 
 
 def make_brain(settings: Settings) -> Brain:

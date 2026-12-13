@@ -9,7 +9,7 @@ Sign in once with ``rose google-login``.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from ..core.google import Google, GoogleNotSetUp
@@ -21,24 +21,34 @@ API = "https://www.googleapis.com/calendar/v3/calendars"
 DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
-def split_day(text: str, today: date | None = None) -> tuple[date, str]:
-    """Pull a day out of spoken words and return (day, the rest).
+_LATER_PART = re.compile(r"\s(?:this\s+|in\s+the\s+)?(?:evening|afternoon|night)(?=\s)|\stonight(?=\s)")
 
-    'friday at 6pm' -> (next Friday, 'at 6pm'); 'tomorrow 9am' -> (tomorrow,
-    '9am'); 'on the 20th 4pm' -> (the 20th, '4pm'); no day word -> today."""
+
+def split_day(text: str, today: date | None = None) -> tuple[date, str, bool]:
+    """Pull a day out of spoken words and return (day, the rest, later_in_day).
+
+    'friday at 6pm' -> (next Friday, 'at 6pm', False); 'tomorrow 9am' -> (tomorrow,
+    '9am', False); 'on the 20th 4pm' -> (the 20th, '4pm', False); no day word -> today.
+    later_in_day is True when the words said tonight / evening / afternoon, so a bare
+    hour like 'at 8' means 8 PM."""
     today = today or date.today()
     t = " " + text.strip().lower() + " "
+    later = bool(_LATER_PART.search(t))
+    if " tonight " in t:
+        t = t.replace(" tonight ", " today ")
+    t = _LATER_PART.sub(" ", t)
+    t = " " + " ".join(t.split()) + " "
     if " day after tomorrow " in t:
-        return today + timedelta(days=2), t.replace(" day after tomorrow ", " ").strip()
+        return today + timedelta(days=2), t.replace(" day after tomorrow ", " ").strip(), later
     if " tomorrow " in t:
-        return today + timedelta(days=1), t.replace(" tomorrow ", " ").strip()
-    if " today " in t or " tonight " in t:
-        return today, t.replace(" today ", " ").replace(" tonight ", " ").strip()
+        return today + timedelta(days=1), t.replace(" tomorrow ", " ").strip(), later
+    if " today " in t:
+        return today, t.replace(" today ", " ").strip(), later
     for i, name in enumerate(DAYS):
         m = re.search(rf"\s(?:on\s+|next\s+|this\s+)?{name}\s", t)
         if m:
             ahead = (i - today.weekday()) % 7 or 7
-            return today + timedelta(days=ahead), (t[: m.start()] + " " + t[m.end():]).strip()
+            return today + timedelta(days=ahead), (t[: m.start()] + " " + t[m.end():]).strip(), later
     m = re.search(r"\s(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\s", t)
     if m:
         n = int(m.group(1))
@@ -47,22 +57,54 @@ def split_day(text: str, today: date | None = None) -> tuple[date, str]:
             try:
                 cand = d.replace(day=n)
                 if cand >= today:
-                    return cand, (t[: m.start()] + " " + t[m.end():]).strip()
+                    return cand, (t[: m.start()] + " " + t[m.end():]).strip(), later
             except ValueError:
                 pass
             d = (d + timedelta(days=32)).replace(day=1)
-    return today, t.strip()
+    return today, t.strip(), later
 
 
-def parse_start(text: str, today: date | None = None) -> datetime | None:
-    day, rest = split_day(text, today)
+def parse_start(text: str, today: date | None = None, now: datetime | None = None) -> datetime | None:
+    """Spoken day and time -> start. 'in 2 hours' counts from the real current
+    time; a clock time like '6pm' lands on the day that was said (today if none).
+    'tonight at 8' / 'this afternoon at 3' read a bare hour as PM."""
+    now = now or datetime.now()
+    today = today or now.date()
+    day, rest, later = split_day(text, today)
     rest = rest.removeprefix("at ").strip()
     if not rest:
         return None
+    if rest.startswith("in "):
+        t = parse_when(rest, now)
+        if t is None:
+            return None
+        return t + timedelta(days=(day - today).days)
     t = parse_when(rest, datetime.combine(day, datetime.min.time()))
     if t is None:
         return None
-    return datetime.combine(day, t.time())
+    start = datetime.combine(day, t.time())
+    if later and start.hour < 12 and re.fullmatch(r"\d{1,2}(?:[:.]\d{2})?", rest.rstrip(".!?, ")):
+        start += timedelta(hours=12)  # a bare hour said with tonight/evening/afternoon is PM
+    return start
+
+
+def time_near(old: datetime, to: str) -> datetime | None:
+    """A new time on the same day as ``old`` ('5', '5pm', '17:30').
+
+    A bare hour like '5' means whichever of 5 AM / 5 PM is closer to the old
+    start (ties go to the same half of the day), so 'move my 3pm to 5' is 5 PM."""
+    t = to.strip().lower().rstrip(".!?, ").strip().removeprefix("to ").removeprefix("at ").strip()
+    m = re.fullmatch(r"(\d{1,2})(?:[:.](\d{2}))?", t)
+    if m and 1 <= int(m.group(1)) <= 12:
+        h, mi = int(m.group(1)) % 12, int(m.group(2) or 0)
+        if mi >= 60:
+            return None
+        cands = [datetime.combine(old.date(), time(h, mi)), datetime.combine(old.date(), time(h + 12, mi))]
+        return min(cands, key=lambda c: (abs(c - old), (c.hour >= 12) != (old.hour >= 12)))
+    w = parse_when(t, datetime.combine(old.date(), datetime.min.time()))
+    if w is None:
+        return None
+    return datetime.combine(old.date(), w.time())
 
 
 def minutes_from(words: str) -> int:
@@ -135,7 +177,7 @@ class CalendarVoice(Skill):
           {"day": {"type": "string"}})
     async def calendar_day(self, day: str = "today") -> str:
         try:
-            d, _ = split_day(day)
+            d, _, _ = split_day(day)
             items = await self.events_on(d)
         except GoogleNotSetUp as e:
             return str(e)
@@ -187,9 +229,11 @@ class CalendarVoice(Skill):
             return f"More than one event fits: {names}. Which one?"
         ev = hits[0]
         old = _event_start(ev)
-        new = parse_start(to if re.search(r"[a-z]{3}", to.lower()) else
-                         f"{old:%A} {to}" if old else to)
-        if new is None or old is None:
+        if old is None:
+            return "I didn't catch the new time."
+        # Only a time ("to 5", "5pm") keeps the event's own day.
+        new = parse_start(to) if re.search(r"[a-z]{3}", to.lower()) else time_near(old, to)
+        if new is None:
             return "I didn't catch the new time."
         if "dateTime" not in ev.get("start", {}):
             return "That's an all-day event. Move it in your calendar app."

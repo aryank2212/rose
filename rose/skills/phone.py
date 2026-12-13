@@ -27,6 +27,9 @@ class Phone(Skill):
         super().__init__(ctx)
         self.task: asyncio.Task | None = None
         self.client: httpx.AsyncClient | None = None
+        # Texts from the phone run in their own tasks, so the poll loop keeps
+        # reading updates (an Allow tap arrives as the next update).
+        self._jobs: set[asyncio.Task] = set()
 
     @property
     def token(self) -> str:
@@ -66,6 +69,8 @@ class Phone(Skill):
     async def stop(self) -> None:
         if self.task:
             self.task.cancel()
+        for job in list(self._jobs):
+            job.cancel()
         if self.client:
             await self.client.aclose()
 
@@ -93,12 +98,25 @@ class Phone(Skill):
                                           allowed_updates=["message", "callback_query"])
                 for u in updates:
                     offset = u["update_id"] + 1
-                    await self._handle(u)
+                    if "callback_query" in u:
+                        await self._handle(u)  # quick: answers a waiting question
+                    else:
+                        self._spawn(self._handle(u))
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001
                 log.warning("Telegram: %s", exc)
                 await asyncio.sleep(10)
+
+    def _spawn(self, coro) -> None:  # noqa: ANN001
+        job = asyncio.get_running_loop().create_task(coro)
+        self._jobs.add(job)
+        job.add_done_callback(self._job_done)
+
+    def _job_done(self, job: asyncio.Task) -> None:
+        self._jobs.discard(job)
+        if not job.cancelled() and job.exception() is not None:
+            log.warning("Phone message failed", exc_info=job.exception())
 
     async def _handle(self, u: dict[str, Any]) -> None:
         if "callback_query" in u:

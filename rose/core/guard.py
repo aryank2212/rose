@@ -2,7 +2,7 @@
 
 Every action Rose can take goes through ``Guard.run``. Risky actions
 (installing, deleting, admin rights, sending a message, buying, restarting a
-service, shutting down, or a shell command that looks dangerous) show a short
+service, shutting down, or any shell command that is not plainly read-only) show a short
 plan and wait for your Allow. No answer within the time limit means Deny.
 The AI cannot skip this: the check happens here, outside the AI.
 """
@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import enum
 import re
+import shlex
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
@@ -39,7 +40,8 @@ ASK_KINDS = {
     "move_files", "post", "calendar_change", "email_draft", "apply_code", "record_call",
 }
 
-# Shell commands that are always asked about.
+# Shell commands that are always asked about (kept for other modules; classify
+# now asks about every shell command that isn't on the read-only allowlist).
 _RISKY_SHELL = re.compile(
     r"(^|[\s;&|(])(sudo|doas|su|rm|rmdir|del|erase|rd|format|mkfs\S*|dd|shred|chmod|chown|"
     r"pacman|yay|paru|apt|apt-get|dnf|zypper|pip|pipx|npm|winget|choco|scoop|"
@@ -54,6 +56,100 @@ _NEVER_SHELL = re.compile(
 )
 
 
+# Read-only commands that may run without asking. Anything not on this list
+# (or used with other arguments than listed here) waits for your Allow.
+_READ_ONLY_ANY_ARGS = {
+    "ls", "pwd", "whoami", "date", "uptime", "df", "du", "free", "uname", "cat", "head", "tail", "wc",
+    "ps", "nproc", "lsblk", "which", "echo", "id", "groups", "sensors", "hostname", "nvidia-smi",
+}
+# Commands that are read-only only with these sub-commands.
+_READ_ONLY_SUB = {
+    "systemctl": {"status", "is-active", "is-enabled", "is-failed"},
+    "git": {"status", "log", "diff", "show"},
+    "docker": {"inspect"},
+}
+_READ_ONLY_EXACT = {
+    ("top", "-bn1"), ("top", "-b", "-n1"), ("top", "-b", "-n", "1"),
+    ("docker", "ps"), ("docker", "ps", "-a"), ("docker", "stats", "--no-stream"), ("docker", "version"),
+    ("ip", "a"), ("ip", "addr"), ("ip", "address"), ("ip", "addr", "show"), ("ip", "r"), ("ip", "route"),
+    ("ip", "link"), ("ip", "link", "show"), ("git", "branch"), ("git", "branch", "--show-current"),
+}
+# Shell features that can run hidden commands, redirect into files or start background jobs.
+# A lone | or & is checked after splitting on && and ||. The bracket, glob, tilde, @ and %
+# characters are here because the shell expands them AFTER this check: PowerShell runs
+# "echo (Remove-Item ...)" and "@(...)"/"{...}", bash turns "~/.ss*/id_*" into a secret
+# file's name, and cmd expands %VAR%. Any of them means: ask first.
+_SHELL_META = ("$(", "`", ">", "<", "$", "(", ")", "@", "{", "}", "*", "?", "[", "]", "~", "%")
+# Files whose contents should not be read out without asking (``environ`` covers
+# /proc/<pid>/environ, and PowerShell's env: drive, which hold secret settings).
+_SECRET_PATH = re.compile(r"(\.ssh|\.gnupg|id_rsa|id_ed25519|\.env\b|secrets?\.|shadow|\.netrc|\.pgpass|"
+                          r"credentials|\.aws|\.kube|token|password|environ|\b(env|variable):)", re.IGNORECASE)
+# Options that turn an otherwise read-only command into one that writes or changes something.
+_UNSAFE_OPTS = {
+    "git": ("--output", "-o", "--ext-diff", "--textconv"),
+    "date": ("-s", "--set"),
+    "sensors": ("-s", "--set"),
+}
+
+
+def _command_word(word: str) -> str:
+    """``/bin/rm`` or ``\\rm`` -> ``rm``."""
+    return word.lstrip("\\").rsplit("/", 1)[-1]
+
+
+def _ps_shows_env(arg: str) -> bool:
+    """BSD-style ``e`` (``ps e``, ``ps auxe``, ``ps eww``), ``-E`` (macOS) or any env column."""
+    if "env" in arg.lower():
+        return True
+    if arg.startswith("--"):
+        return False
+    if arg.startswith("-"):
+        return "E" in arg[1:]  # "-e"/"-ef" (all processes) is fine, "-E" shows the environment
+    return "e" in arg.lower()  # BSD options without a dash: "e" adds the environment
+
+
+def _part_is_read_only(part: str) -> bool:
+    if "|" in part or "&" in part:
+        return False  # a pipe or a background job
+    try:
+        words = shlex.split(part, posix=True)
+    except ValueError:
+        return False
+    if not words:
+        return True
+    first = words[0].lstrip("\\")
+    cmd = _command_word(words[0])
+    if first not in (cmd, f"/bin/{cmd}", f"/usr/bin/{cmd}", f"/usr/local/bin/{cmd}"):
+        return False  # a program from some other folder could be anything
+    args = words[1:]
+    if any(_SECRET_PATH.search(a) for a in args):
+        return False
+    bad = _UNSAFE_OPTS.get(cmd, ())
+    if any(a == o or a.startswith(o + "=") or (len(o) == 2 and a.startswith(o)) for a in args for o in bad):
+        return False
+    if cmd == "hostname" and any(not a.startswith("-") or a in ("-F", "--file", "-b", "--boot") for a in args):
+        return False  # "hostname NAME" renames the computer
+    if cmd == "ps" and any(_ps_shows_env(a) for a in args):
+        return False  # "ps e", "ps eww", "ps -E" print every program's environment (secrets)
+    if cmd == "nvidia-smi" and any(not (a in ("-q", "-L", "--query") or a.startswith(("--query-", "--format=")))
+                                   for a in args):
+        return False  # other options change GPU settings
+    if cmd in _READ_ONLY_ANY_ARGS:
+        return True
+    if cmd in _READ_ONLY_SUB and args and args[0] in _READ_ONLY_SUB[cmd]:
+        return True
+    return (cmd, *args) in _READ_ONLY_EXACT
+
+
+def shell_is_read_only(cmd: str) -> bool:
+    """True only when every part of ``cmd`` (split on ; && || and new lines) is
+    a known read-only command with no redirect, pipe or command substitution."""
+    if not cmd.strip() or any(m in cmd for m in _SHELL_META):
+        return False
+    parts = re.split(r"&&|\|\||;|\n|\r", cmd)
+    return all(_part_is_read_only(p) for p in parts)
+
+
 def classify(action: Action) -> Risk:
     if action.kind == "shell":
         cmd = str(action.details.get("command", ""))
@@ -61,7 +157,12 @@ def classify(action: Action) -> Risk:
             return Risk.NEVER
         if action.details.get("code"):
             return Risk.ASK  # code Rose wrote herself always waits for your Allow
-        return Risk.ASK if _RISKY_SHELL.search(cmd) or any(c in cmd for c in (">", "|")) else Risk.SAFE
+        folder = str(action.details.get("folder") or action.details.get("cwd") or "")
+        if folder and (_SECRET_PATH.search(folder) or "~" in folder or folder.lstrip().startswith("/proc")):
+            return Risk.ASK  # "cat config" inside ~/.ssh reads a secret just the same
+        # Only a strict read-only allowlist runs without asking; everything
+        # else (including anything _RISKY_SHELL names) waits for your Allow.
+        return Risk.SAFE if shell_is_read_only(cmd) else Risk.ASK
     if action.kind in ASK_KINDS:
         return Risk.ASK
     return Risk.SAFE

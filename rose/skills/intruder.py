@@ -207,6 +207,37 @@ def grab_frame(path: Path) -> Path:
     return path
 
 
+# -- lock signal (also used by the walk-away skill to tell when you are away) -----------------
+async def screen_locked(ctx) -> bool | None:  # noqa: ANN001
+    """True or False when the lock state can be read cheaply, None if not."""
+    try:
+        if ctx.platform == "windows":
+            code, out, _ = await run("tasklist", "/FI", "IMAGENAME eq LogonUI.exe", "/NH", timeout=5)
+            return logonui_running(out) if code == 0 else None
+        answer: bool | None = None
+        sid = os.environ.get("XDG_SESSION_ID") or "self"
+        code, out, _ = await run("loginctl", "show-session", sid, "-p", "LockedHint", "--value", timeout=5)
+        if code != 0 and sid == "self" and hasattr(os, "getuid"):
+            # Running as a user service: ask for the user's graphical session instead.
+            c2, display, _ = await run("loginctl", "show-user", str(os.getuid()), "-p", "Display", "--value",
+                                       timeout=5)
+            if c2 == 0 and display.strip():
+                code, out, _ = await run("loginctl", "show-session", display.strip(), "-p", "LockedHint",
+                                         "--value", timeout=5)
+        if code == 0:
+            answer = parse_locked_hint(out)
+        if answer is not True:
+            # kscreenlocker_greet's process name is cut to 15 characters by the kernel.
+            code, _, _ = await run("pgrep", "-x",
+                                   "hyprlock|swaylock|i3lock|gtklock|waylock|kscreenlocker_g",
+                                   timeout=5)
+            if code == 0:
+                return True
+        return answer
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class Intruder(Skill):
     name = "intruder"
     description = "Pings your phone when someone types a wrong password on the laptop."
@@ -333,32 +364,7 @@ class Intruder(Skill):
     # -- lock signal -------------------------------------------------------------------------
     async def is_locked(self) -> bool | None:
         """True or False when the lock state can be read cheaply, None if not."""
-        try:
-            if self.ctx.platform == "windows":
-                code, out, _ = await run("tasklist", "/FI", "IMAGENAME eq LogonUI.exe", "/NH", timeout=5)
-                return logonui_running(out) if code == 0 else None
-            answer: bool | None = None
-            sid = os.environ.get("XDG_SESSION_ID") or "self"
-            code, out, _ = await run("loginctl", "show-session", sid, "-p", "LockedHint", "--value", timeout=5)
-            if code != 0 and sid == "self" and hasattr(os, "getuid"):
-                # Running as a user service: ask for the user's graphical session instead.
-                c2, display, _ = await run("loginctl", "show-user", str(os.getuid()), "-p", "Display", "--value",
-                                           timeout=5)
-                if c2 == 0 and display.strip():
-                    code, out, _ = await run("loginctl", "show-session", display.strip(), "-p", "LockedHint",
-                                             "--value", timeout=5)
-            if code == 0:
-                answer = parse_locked_hint(out)
-            if answer is not True:
-                # kscreenlocker_greet's process name is cut to 15 characters by the kernel.
-                code, _, _ = await run("pgrep", "-x",
-                                       "hyprlock|swaylock|i3lock|gtklock|waylock|kscreenlocker_g",
-                                       timeout=5)
-                if code == 0:
-                    return True
-            return answer
-        except Exception:  # noqa: BLE001
-            return None
+        return await screen_locked(self.ctx)
 
     # -- one wrong password ----------------------------------------------------------------
     async def on_failure(self, source: str, when: datetime | None = None) -> dict[str, Any]:

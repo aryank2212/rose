@@ -17,9 +17,12 @@ read or delete them.
 from __future__ import annotations
 
 import ast
+import codecs
 import hashlib
+import io
 import json
 import re
+import tokenize
 
 import httpx
 
@@ -37,7 +40,13 @@ BANNED_NAMES = {"eval", "exec", "compile", "__import__", "__builtins__"}
 OS_PROCESS_PREFIXES = ("exec", "spawn", "posix_spawn", "fork")
 OS_PROCESS_NAMES = {"popen", "system", "startfile", "kill", "killpg", "forkpty"}
 ATTR_FUNCS = {"getattr", "setattr", "delattr"}
-ROSE_INTERNALS = {"_speak", "guard", "approve", "answer"}
+ROSE_INTERNALS = {"_speak", "guard", "approve", "answer", "secrets"}
+# Dunder attributes that reach around the checks above (settings.__dict__["secrets"], f.__globals__, ...).
+BANNED_DUNDERS = {"__dict__", "__globals__", "__builtins__", "__subclasses__", "__getattribute__", "__code__",
+                  "__closure__", "__self__", "__func__", "__mro__", "__bases__", "__base__"}
+# Strings that name Rose's secret store or its "already allowed" switch (vars(x)["secrets"], **{"approved": True}).
+BANNED_STRINGS = {"secrets", "approved"}
+NAME_RE = re.compile(r"[a-z][a-z0-9_]{1,40}")
 
 
 def _os_process(name: str) -> bool:
@@ -50,8 +59,47 @@ def _root_name(node: ast.AST) -> str:
     return node.id if isinstance(node, ast.Name) else ""
 
 
-def check_source(source: str, strict: bool = True) -> list[str]:
-    """Problems that stop this file being installed. Empty means it passed."""
+# Encodings a skill file may declare. Python honours a PEP 263 cookie (# coding: utf-7) when it imports
+# the file, so any other codec would let the file run different text from what the checks read.
+SAFE_ENCODINGS = {"utf-8", "utf-8-sig", "ascii"}
+
+
+def source_text(source: str | bytes) -> str:
+    """Exactly the text Python will compile when this file is saved as UTF-8 and imported (pure).
+
+    Raises ValueError when the file declares an encoding other than UTF-8 or ASCII, isn't strictly valid
+    in its encoding, or can't be stored as UTF-8. Save the returned text (as UTF-8) and nothing else."""
+    if isinstance(source, str):
+        try:
+            data = source.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("it has characters that can't be saved as UTF-8") from None
+    else:
+        data = bytes(source)
+    try:
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+        name = codecs.lookup(encoding).name
+    except (SyntaxError, LookupError) as exc:
+        raise ValueError(f"its encoding declaration is invalid ({exc})") from None
+    if name not in SAFE_ENCODINGS:
+        raise ValueError(f"it declares the {encoding} encoding (only UTF-8 is allowed)")
+    try:
+        text = data.decode(name, "strict")
+    except UnicodeDecodeError:
+        raise ValueError(f"it isn't valid {encoding} text") from None
+    if "\x00" in text:
+        raise ValueError("it contains null bytes")
+    return text
+
+
+def check_source(source: str | bytes, strict: bool = True) -> list[str]:
+    """Problems that stop this file being installed. Empty means it passed.
+
+    The checks read exactly the text Python will compile (see source_text), whatever the file declares."""
+    try:
+        source = source_text(source)
+    except ValueError as exc:
+        return [str(exc)]
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:
@@ -93,6 +141,9 @@ def check_source(source: str, strict: bool = True) -> list[str]:
             name = getattr(n.func, "id", None) or getattr(n.func, "attr", None)
             if name in BANNED_CALLS:
                 problems.append(f"it calls {name}")
+            for kw in n.keywords:
+                if kw.arg == "approved" and not (isinstance(kw.value, ast.Constant) and kw.value.value is False):
+                    problems.append("it tries to skip your Allow (approved=...)")
             if isinstance(n.func, ast.Name) and n.func.id in ATTR_FUNCS:
                 first = n.args[0] if n.args else None
                 attr = n.args[1] if len(n.args) > 1 else None
@@ -106,9 +157,13 @@ def check_source(source: str, strict: bool = True) -> list[str]:
                     problems.append(f"it uses {n.func.id} to reach {attr.value}")
         elif isinstance(n, ast.Constant) and isinstance(n.value, str) and "secrets.env" in n.value:
             problems.append("it mentions Rose's secrets file")
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.strip() in BANNED_STRINGS:
+            problems.append(f"it names Rose's {n.value.strip()}")
         elif isinstance(n, ast.Attribute):
             if n.attr in ROSE_INTERNALS:
                 problems.append(f"it reaches into Rose's {n.attr}")
+            if n.attr in BANNED_DUNDERS:
+                problems.append(f"it uses {n.attr}")
             if isinstance(n.value, ast.Name) and n.value.id in os_aliases and _os_process(n.attr):
                 problems.append(f"it uses os.{n.attr}")
         elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
@@ -134,7 +189,7 @@ class PluginStore(Skill):
             r = await c.get(url)
             r.raise_for_status()
         data = r.json()
-        self.index = [d for d in data if isinstance(d, dict) and re.fullmatch(r"[a-z][a-z0-9_]{1,40}", str(d.get("name", "")))]
+        self.index = [d for d in data if isinstance(d, dict) and NAME_RE.fullmatch(str(d.get("name", "")))]
         return self.index
 
     @tool("browse_plugins", "List the skills available in the owner's plugin list.")
@@ -162,22 +217,32 @@ class PluginStore(Skill):
         digest = hashlib.sha256(body).hexdigest()
         if not entry.get("sha256") or digest != str(entry["sha256"]).lower():
             return "The file doesn't match the checksum in the list, so I didn't install it."
-        problems = check_source(body.decode("utf-8", "replace"), bool(self.ctx.settings.get("plugins", "strict")))
+        try:
+            text = source_text(body)
+        except ValueError as exc:
+            return f"I didn't install it because {exc}."
+        problems = check_source(text, bool(self.ctx.settings.get("plugins", "strict")))
         if problems:
             return "I didn't install it because " + "; ".join(problems) + "."
         folder = skills_dir() / "plugins"
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{entry['name']}.py").write_bytes(body)
+        # Write exactly the text that was checked, as UTF-8 (never the raw download).
+        (folder / f"{entry['name']}.py").write_bytes(text.encode("utf-8"))
         (folder / f"{entry['name']}.json").write_text(json.dumps(entry, indent=2), encoding="utf-8")
         return f"Installed {entry['name']}. It'll be ready in a few seconds."
 
     @tool("remove_plugin", "Remove an installed shared skill.", {"name": {"type": "string"}}, ["name"],
           action_kind="uninstall", summarize=lambda a: f"Remove the shared Rose skill '{a.get('name', '')}'")
     async def remove_plugin(self, name: str) -> str:
-        folder = skills_dir() / "plugins"
-        f = folder / f"{name.strip().lower()}.py"
-        if not f.exists():
+        key = name.strip().lower()
+        if not NAME_RE.fullmatch(key):
+            return f"{name} isn't a plugin name I can remove."
+        folder = (skills_dir() / "plugins").resolve()
+        f = (folder / f"{key}.py").resolve()
+        if f.parent != folder:
+            return f"{name} isn't a plugin name I can remove."
+        if not f.is_file():
             return f"{name} isn't installed."
         f.unlink()
-        (folder / f"{name.strip().lower()}.json").unlink(missing_ok=True)
-        return f"Removed {name}."
+        (folder / f"{key}.json").unlink(missing_ok=True)
+        return f"Removed {key}."

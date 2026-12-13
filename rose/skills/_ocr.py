@@ -213,18 +213,40 @@ async def _vision(ctx, path: Path) -> str | None:  # noqa: ANN001
         return None
 
 
-async def read_text(ctx, path: Path, prefer_vision: bool = False) -> tuple[str, str]:  # noqa: ANN001
+async def read_text(
+    ctx, path: Path, prefer_vision: bool = False, allow_vision: bool = False,  # noqa: ANN001
+) -> tuple[str, str]:
     """OCR an image. Returns (text, "tesseract" or "vision"); raises OcrError if neither can run.
 
-    Tesseract runs on this computer, so when it is installed its answer stands, even an empty
-    one ("no text found"). The screenshot only goes to the brain's vision when Tesseract isn't
-    available. ``prefer_vision`` (the translator's use_vision setting) is kept for callers but
-    never sends a screenshot out while Tesseract can read it locally.
+    ``prefer_vision`` (the translator's use_vision setting, since Tesseract often only knows
+    English): ask the brain's vision first and fall back to local Tesseract when vision can't
+    answer or finds nothing.
+
+    Otherwise (ordinary screen reading) Tesseract runs first, on this computer, and while it is
+    installed its answer stands, even an empty one, so the screenshot stays local. Only when the
+    caller passes ``allow_vision`` does an empty Tesseract result go on to the brain's vision.
+    Without Tesseract at all, vision is the only reader.
     """
-    del prefer_vision  # local OCR always wins when it can run
+    if prefer_vision:
+        raw = await _vision(ctx, path)
+        text = clean_text(raw) if raw is not None else ""
+        if text:
+            return text, "vision"
+        local = await asyncio.to_thread(_tesseract, path)
+        if local is not None:
+            return clean_text(local), "tesseract"
+        if raw is not None:
+            return text, "vision"
+        raise OcrError(MISSING)
     raw = await asyncio.to_thread(_tesseract, path)
     if raw is not None:
-        return clean_text(raw), "tesseract"
+        text = clean_text(raw)
+        if text or not allow_vision:
+            return text, "tesseract"
+        seen = await _vision(ctx, path)
+        if seen is not None and clean_text(seen):
+            return clean_text(seen), "vision"
+        return text, "tesseract"
     raw = await _vision(ctx, path)
     if raw is None:
         raise OcrError(MISSING)

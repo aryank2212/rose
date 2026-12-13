@@ -113,8 +113,10 @@ async def test_allow_by_voice_while_thinking(rig):
 
     ctx.state.to(Mode.LISTENING, "test")
     ctx.state.to(Mode.THINKING, "test")
-    task = asyncio.ensure_future(ctx.guard.approve(Action("delete", "Delete notes.txt")))
+    action = Action("delete", "Delete notes.txt")
+    task = asyncio.ensure_future(ctx.guard.approve(action))
     await asyncio.sleep(0)
+    loop._asking.add(action.id)  # Rose asked this one out loud (only those take a spoken answer)
     quick.queue = ["Allow."]
     await loop.handle(AUDIO)
     assert await task is True

@@ -6,9 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+import signal
 import subprocess
+import sys
 from pathlib import Path
 
+from ..core.guard import Action
 from ..core.skills import Skill
 from ..core.tools import tool
 
@@ -38,6 +41,35 @@ def test_command(root: Path) -> list[str] | None:
     if (root / "Makefile").exists():
         return ["make", "test"]
     return None
+
+
+def _group_kwargs() -> dict:
+    """Start the tests in their own process group, so a timeout can stop everything they started."""
+    if sys.platform.startswith("win"):
+        return {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+    return {"start_new_session": True}
+
+
+async def _kill_tree(proc) -> None:  # noqa: ANN001
+    """Kill the test run and every process it started (pytest workers, npm scripts, make children)."""
+    try:
+        if sys.platform.startswith("win"):
+            killer = await asyncio.create_subprocess_exec(
+                "taskkill", "/T", "/F", "/PID", str(proc.pid),
+                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+            await asyncio.wait_for(killer.wait(), 15)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, asyncio.TimeoutError):
+        pass
+    try:
+        proc.kill()
+    except (OSError, ProcessLookupError):
+        pass
+    try:
+        await asyncio.wait_for(proc.wait(), 10)
+    except (OSError, asyncio.TimeoutError):
+        pass
 
 
 def _git(root: Path, *args: str) -> str:
@@ -94,14 +126,32 @@ class Project(Skill):
         cmd = test_command(root)
         if cmd is None:
             return f"I don't know how to run tests for {root.name}."
-        proc = await asyncio.create_subprocess_exec(*cmd, cwd=root, stdout=asyncio.subprocess.PIPE,
-                                                    stderr=asyncio.subprocess.STDOUT)
-        try:
-            out, _ = await asyncio.wait_for(proc.communicate(), 600)
-        except asyncio.TimeoutError:
-            proc.kill()
+        command = " ".join(cmd)
+
+        async def go() -> tuple[int | None, bytes]:
+            proc = await asyncio.create_subprocess_exec(*cmd, cwd=root, stdout=asyncio.subprocess.PIPE,
+                                                        stderr=asyncio.subprocess.STDOUT, **_group_kwargs())
+            try:
+                out, _ = await asyncio.wait_for(proc.communicate(), 600)
+            except asyncio.TimeoutError:
+                await _kill_tree(proc)
+                return None, b""
+            return proc.returncode, out
+
+        # Test runners execute the project's own code (conftest.py, package scripts, Makefile), so this
+        # always waits for the owner's Allow. The first line is what the voice reads.
+        ran, result = await self.ctx.guard.run(
+            Action("shell", f"Run the tests in {root.name} ({command})",
+                   {"command": command, "folder": str(root), "code": True}), go)
+        if not ran:
+            return f"Okay, I didn't run the tests in {root.name}."
+        returncode, out = result
+        if returncode is None:
             return "The tests ran for ten minutes, so I stopped them."
-        tail = out.decode(errors="replace").strip()[-1200:]
-        verdict = "passed" if proc.returncode == 0 else f"failed (exit code {proc.returncode})"
+        text = out.decode(errors="replace").strip()
+        tail = text[-1200:]
+        verdict = "passed" if returncode == 0 else f"failed (exit code {returncode})"
+        # Code pair ("why is this failing?") reads this.
+        self.ctx.extras["last_test_output"] = f"Exit code {returncode}. Output: {text[-6000:] or '(none)'}"
         self.ctx.activity.record("tests", f"Tests in {root.name} {verdict}")
         return f"Tests in {root.name} {verdict}. Last lines: {tail}"

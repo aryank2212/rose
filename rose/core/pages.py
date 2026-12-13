@@ -43,6 +43,7 @@ class Pages:
         self.pages: dict[str, Page] = {}
         self.runners: list[Any] = []
         self.phone_on = False
+        self._phone_runner: Any = None
 
     # -- registry ---------------------------------------------------------------
     def add(self, name: str, html: str, title: str = "", phone_ok: bool = False) -> Page:
@@ -147,13 +148,26 @@ class Pages:
             await runner.cleanup()
             raise
         self.runners.append(runner)
+        self._phone_runner = runner
         self.phone_on = True
         log.info("Phone HUD on port %s", self.phone_port)
+
+    async def stop_phone(self) -> None:
+        """Stop only the phone server (the owner turned phone HUD off); local pages keep running."""
+        runner, self._phone_runner = self._phone_runner, None
+        self.phone_on = False
+        if runner is None:
+            return
+        if runner in self.runners:
+            self.runners.remove(runner)
+        await runner.cleanup()
+        log.info("Phone HUD stopped")
 
     async def stop(self) -> None:
         for r in self.runners:
             await r.cleanup()
         self.runners.clear()
+        self._phone_runner = None
         self.phone_on = False
 
 

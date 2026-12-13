@@ -32,17 +32,27 @@ WEEK = 7 * 24 * 3600
 
 
 # -- pure helpers --------------------------------------------------------------------------
-def parse_version(text: str) -> tuple[tuple[int, ...], int, str]:
-    """(numbers, final flag, suffix). A pre-release like 0.3.0rc1 sorts before 0.3.0."""
+def _suffix_key(suffix: str) -> tuple[tuple[str, int], ...]:
+    """A pre-release suffix as (letters, number) pairs, so rc10 sorts after rc2 (numbers compare as numbers)."""
+    out: list[tuple[str, int]] = []
+    for letters, number in re.findall(r"([A-Za-z]*)\.?(\d*)", suffix):
+        if letters or number:
+            out.append((letters.lower(), int(number) if number else 0))
+    return tuple(out)
+
+
+def parse_version(text: str) -> tuple[tuple[int, ...], int, tuple[tuple[str, int], ...]]:
+    """(numbers, final flag, suffix key). A pre-release like 0.3.0rc1 sorts before 0.3.0, and 0.3.0rc10
+    after 0.3.0rc2."""
     m = re.search(r"(\d+(?:\.\d+)*)([0-9A-Za-z.+-]*)", str(text).strip().lstrip("vV"))
     if not m:
-        return (), 0, ""
+        return (), 0, ()
     nums = tuple(int(x) for x in m.group(1).split("."))
     while len(nums) > 1 and nums[-1] == 0:
         nums = nums[:-1]
     suffix = m.group(2).lstrip(".-")
     suffix = suffix.split("+", 1)[0]  # build metadata doesn't count
-    return nums, 0 if suffix else 1, suffix
+    return nums, 0 if suffix else 1, _suffix_key(suffix)
 
 
 def is_newer(latest: str, current: str) -> bool:

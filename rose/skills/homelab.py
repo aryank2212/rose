@@ -74,7 +74,9 @@ class Homelab(Skill):
                 code, out = await self.ssh(
                     f"systemctl is-active {shlex.quote(check)} 2>/dev/null || "
                     f"docker inspect -f '{{{{.State.Running}}}}' {shlex.quote(check)} 2>/dev/null")
-                states[name] = out.splitlines()[0].strip() in ("active", "true") if out else False
+                # "systemctl is-active" prints "inactive" for a Docker tunnel before
+                # docker inspect prints "true", so any line saying up counts.
+                states[name] = code != 255 and any(l.strip() in ("active", "true") for l in out.splitlines())
             else:
                 states[name] = False
         return states

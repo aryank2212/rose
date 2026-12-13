@@ -7,6 +7,7 @@ draft is ready.
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -19,17 +20,24 @@ APP_PARAM = {"type": "string", "enum": ["whatsapp", "instagram"], "description":
 
 
 def parse_when(text: str, now: datetime | None = None) -> datetime | None:
-    """'21:00', '9pm', '9:30 am', 'in 20 minutes', 'in 2 hours', 'tomorrow 8am'."""
+    """'21:00', '9pm', '9:30 a.m.', 'in 20 minutes', 'in 1.5 hours', 'tomorrow 8am'."""
     now = now or datetime.now()
-    t = text.strip().lower().replace(".", "")
+    t = text.strip().lower().rstrip(".!?, ").strip()
+    # Only the dots of a.m./p.m. go; a dot in "1.5 hours" or "9.30" is part of the number.
+    t = re.sub(r"(?<![a-z])([ap])\.\s*m(?![a-z])\.?", r"\1m", t)
     day = now
     if t.startswith("tomorrow"):
         day = now + timedelta(days=1)
         t = t.removeprefix("tomorrow").strip().removeprefix("at").strip()
     if t.startswith("in "):
         parts = t[3:].split()
-        if len(parts) >= 2 and parts[0].replace(".", "").isdigit():
-            n = float(parts[0])
+        if len(parts) >= 2:
+            try:
+                n = float(parts[0])
+            except ValueError:
+                return None
+            if not 0 <= n < 100_000:  # also drops nan/inf
+                return None
             unit = parts[1]
             if unit.startswith("min"):
                 return now + timedelta(minutes=n)
@@ -41,6 +49,8 @@ def parse_when(text: str, now: datetime | None = None) -> datetime | None:
     for suffix in ("am", "pm"):
         if t.endswith(suffix):
             ampm, t = suffix, t[: -len(suffix)].strip()
+    if re.fullmatch(r"\d{1,2}\.\d{2}", t):  # "9.30 pm"
+        t = t.replace(".", ":")
     try:
         if ":" in t:
             hh, mm = (int(x) for x in t.split(":", 1))
@@ -72,7 +82,12 @@ class Messages(Skill):
     def _who(self, person: str, app: str | None):  # noqa: ANN202
         res = self.hub.resolve(person, app)
         if res.choices:
-            names = " or ".join(f"{c.label} on {c.app.capitalize()}" for c in res.choices[:3])
+            def _which(c):  # noqa: ANN001, ANN202
+                same = sum(1 for o in res.choices if o.label == c.label and o.app == c.app) > 1
+                tail = f" ({c.handle.split('@')[0][-4:]})" if same and c.handle else ""
+                return f"{c.label}{tail} on {c.app.capitalize()}"
+
+            names = " or ".join(_which(c) for c in res.choices[:3])
             return None, f"Which one: {names}?"
         if res.contact is None:
             return None, res.note or f"I don't know who {person} is yet."

@@ -30,6 +30,17 @@ class ToolCall:
 
 
 @dataclass
+class RawTurn:
+    """Last item a brain may yield: its provider-specific copy of the whole model turn.
+
+    Carried in the stream (not on a shared attribute) so a ``complete()`` call made while
+    the turn's sentences are being spoken can't swap in another turn's raw content.
+    """
+
+    raw: Any
+
+
+@dataclass
 class Message:
     role: str  # "user", "assistant" or "tool"
     text: str = ""
@@ -49,8 +60,8 @@ class Brain(abc.ABC):
     @abc.abstractmethod
     def stream(
         self, system: str, history: list[Message], tools: list[dict[str, Any]]
-    ) -> AsyncIterator[TextChunk | ToolCall]:
-        """Yield text pieces and tool calls for one model turn."""
+    ) -> AsyncIterator[TextChunk | ToolCall | RawTurn]:
+        """Yield text pieces and tool calls for one model turn, optionally ending with a RawTurn."""
 
     async def complete(self, prompt: str, system: str = "") -> str:
         out = []
@@ -155,6 +166,7 @@ class Conversation:
             splitter = SentenceSplitter()
             text_parts: list[str] = []
             calls: list[ToolCall] = []
+            raw: Any = None
             async for piece in self.brain.stream(self.system, self.history, self.tools.declarations()):
                 if isinstance(piece, TextChunk):
                     text_parts.append(piece.text)
@@ -164,12 +176,14 @@ class Conversation:
                             await on_sentence(sentence)
                 elif isinstance(piece, ToolCall):
                     calls.append(piece)
+                elif isinstance(piece, RawTurn):
+                    raw = piece.raw  # captured per call, before any await below
             for sentence in splitter.flush():
                 spoken.append(sentence)
                 if on_sentence:
                     await on_sentence(sentence)
             self.history.append(
-                Message("assistant", "".join(text_parts), tool_calls=calls, raw=getattr(self.brain, "last_raw", None))
+                Message("assistant", "".join(text_parts), tool_calls=calls, raw=raw)
             )
             if not calls:
                 break

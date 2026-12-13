@@ -158,8 +158,12 @@ async def test_auto_texter_only_when_switched_on_by_owner_and_only_allowed_peopl
     ctx, hub, asked = make_hub(gowa_server(log))
     owner = OwnerPass("settings-window")
     ctx.settings.set("owner_only", "auto_texter", True, owner=owner)
-    ctx.settings.set("owner_only", "auto_texter_contacts", ["Mom"], owner=owner)
+    ctx.settings.set("owner_only", "auto_texter_contacts", ["912222222222"], owner=owner)
     await hub.incoming("whatsapp", "911111111111@s.whatsapp.net", "hello?", name="Dev")
+    assert not any(p == "/send/message" for _, p, _ in log)
+    # A stranger calling themselves the name of someone allowed gets nothing.
+    ctx.settings.set("owner_only", "auto_texter_contacts", ["912222222222", "Mom"], owner=owner)
+    await hub.incoming("whatsapp", "913333333333@s.whatsapp.net", "hi beta", name="Mom")
     assert not any(p == "/send/message" for _, p, _ in log)
     await hub.incoming("whatsapp", "912222222222@s.whatsapp.net", "khana khaya?", name="Mom")
     assert any(p == "/send/message" for _, p, _ in log)

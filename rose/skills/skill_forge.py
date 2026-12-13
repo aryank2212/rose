@@ -21,7 +21,7 @@ from ..core.guard import ASK_KINDS, Action
 from ..core.skills import Skill
 from ..core.tools import FORBIDDEN_TOOL_WORDS, tool
 from ._devtools import strip_fences
-from .plugin_store import check_source
+from .plugin_store import check_source, source_text
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9_]{2,40}$")
 EXTRA_BANNED_MODULES = {"http.server", "socketserver", "xmlrpc", "aiohttp.web", "telnetlib", "ftplib", "smtplib",
@@ -112,8 +112,14 @@ def skill_name_in(tree: ast.AST) -> str:
 
 def check_forged(code: str, existing_tools: set[str] | list[str], existing_skills: set[str] | list[str] = (),
                  max_bytes: int = 40000) -> list[str]:
-    """Reasons the forged code can't be kept. Empty means it passed."""
-    if len(code.encode("utf-8")) > max_bytes:
+    """Reasons the forged code can't be kept. Empty means it passed. The checks read exactly the text Python
+    will compile (an encoding cookie like # coding: utf-7 is refused by check_source); save only
+    source_text(code), as UTF-8."""
+    try:
+        size = len(code.encode("utf-8"))
+    except UnicodeEncodeError:
+        return ["it has characters that can't be saved as UTF-8"]
+    if size > max_bytes:
         return [f"it is over {max_bytes} bytes"]
     problems = list(check_source(code, strict=True))
     try:
@@ -245,12 +251,13 @@ class SkillForge(Skill):
             self.ctx.show("forge", "Refused draft:\n" + "\n".join(problems))
             return "I wrote one but it failed my safety check because " + "; ".join(problems[:3]) + \
                    ". I didn't keep it."
+        code = source_text(code)  # the exact text that was checked (passing the check means this can't fail)
         tree = ast.parse(code)
         name = skill_name_in(tree)
         tools = tool_names_in(tree)
         folder = self.folder()
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{name}.py").write_text(code, encoding="utf-8")
+        (folder / f"{name}.py").write_bytes(code.encode("utf-8"))
         (folder / f"{name}.json").write_text(json.dumps(
             {"name": name, "tools": tools, "description": description, "made": time.time()}, indent=1),
             encoding="utf-8")
@@ -266,7 +273,10 @@ class SkillForge(Skill):
         src = self.folder() / f"{name}.py"
         if not NAME_RE.match(name) or not src.exists():
             return f"There's no forged draft called {name}."
-        code = src.read_text(encoding="utf-8")
+        try:
+            code = source_text(src.read_bytes())
+        except (OSError, ValueError) as exc:
+            return f"It no longer passes my safety check because {exc}."
         dest = self._installed(name)
         if dest.exists():
             return f"A skill file called {name} is already installed, so I left it."
@@ -277,7 +287,7 @@ class SkillForge(Skill):
 
         async def install() -> None:
             dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(code, encoding="utf-8")
+            dest.write_bytes(code.encode("utf-8"))  # exactly the text that was checked and shown
 
         ran, _ = await self.ctx.guard.run(
             Action("install", f"Install the new skill {name}:\n{approval_code(code)}",

@@ -13,7 +13,21 @@ async function waitFor(fn, timeoutMs, stepMs = 250) {
   return null;
 }
 
-const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+// Unicode-aware: keeps letters (with their vowel signs) and digits of any script,
+// so "राहुल", "أحمد" or "Zoë" don't shrink to "" (and "" is part of every title).
+const norm = (s) => String(s || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+const head = (s, n) => Array.from(s).slice(0, n).join("");
+
+// True only when the open chat's title really names the expected contact.
+function chatMatches(title, chat, phone) {
+  const t = norm(title);
+  const name = head(norm(chat), 20);
+  // A name shorter than two characters (or one made only of emoji/symbols) proves nothing.
+  const okName = Array.from(name).length >= 2 && t.includes(name);
+  const digits = String(phone || "").replace(/\D/g, "").slice(-10);
+  const okPhone = digits.length >= 7 && t.replace(/\D/g, "").includes(digits);
+  return okName || okPhone;
+}
 
 function headerTitle() {
   const header = document.querySelector("#main header");
@@ -52,9 +66,7 @@ async function send({ chat, phone, text }) {
 
   // Check we're in the right chat before typing anything.
   const title = headerTitle();
-  const okName = chat && norm(title).includes(norm(chat).slice(0, 20));
-  const okPhone = phone && norm(title).includes(phone.slice(-10));
-  if (!okName && !okPhone) {
+  if (!chatMatches(title, chat, phone)) {
     return { ok: false, error: `the open chat is "${title.trim()}", not ${chat || phone}; nothing was typed` };
   }
 
@@ -73,7 +85,7 @@ async function send({ chat, phone, text }) {
   if (!btn) return { ok: false, error: "couldn't find the send button" };
   (btn.closest("button") || btn).click();
 
-  const want = norm(text).slice(0, 40);
+  const want = head(norm(text), 40);
   const seen = await waitFor(() => {
     const now = lastOutgoingText();
     return now !== before && norm(now).includes(want) ? now : null;

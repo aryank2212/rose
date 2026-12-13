@@ -23,6 +23,7 @@ from ..core.skills import Skill
 from ..core.textio import JsonFile
 from ..core.tools import tool
 from ..desktop.base import run
+from .intruder import screen_locked
 
 log = logging.getLogger("rose.walkaway")
 
@@ -252,6 +253,7 @@ class Walkaway(Skill):
                     await self.check_once(time.monotonic())
                 else:
                     self.tracker.reset()
+                await self.refresh_away()
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
@@ -274,6 +276,16 @@ class Walkaway(Skill):
         self.ctx.activity.record("walkaway", "Locked the laptop because your phone went out of range",
                                  result=result)
         return True
+
+    async def refresh_away(self) -> bool:
+        """Tell other skills (phone forwarding, intruder alerts) whether you're away:
+        your phone walked off, or the screen is locked. False again once you're back."""
+        away = self._active() and self.tracker.locked
+        if not away and self.ctx.settings.get("phone", "telegram_enabled"):
+            # Only the phone forwarding needs the lock state, so only look when it's on.
+            away = await screen_locked(self.ctx) is True
+        self.ctx.extras["away"] = away
+        return away
 
     # -- reading Bluetooth ------------------------------------------------------------------
     async def phone_present(self, mac: str) -> bool | None:

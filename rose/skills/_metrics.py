@@ -383,13 +383,14 @@ def parse_period(phrase: str, now: datetime, default: str = "today") -> tuple[da
     """(start, end, spoken label) for phrases like today, this week, last 3 days, this month."""
     p = (phrase or default).lower().strip()
     midnight = datetime(now.year, now.month, now.day)
-    m = re.search(r"(?:last|past|previous)\s+(\d+|[a-z]+)\s+(hour|day|week)s?", p)
+    m = re.search(r"(?:last|past|previous)\s+(\d+|[a-z]+)\s+(hour|day|week|month)s?", p)
     if m:
         n = int(m.group(1)) if m.group(1).isdigit() else _NUM_WORDS.get(m.group(1))
         if n:
-            unit = {"hour": timedelta(hours=1), "day": timedelta(days=1), "week": timedelta(weeks=1)}[m.group(2)]
+            unit = {"hour": timedelta(hours=1), "day": timedelta(days=1), "week": timedelta(weeks=1),
+                    "month": timedelta(days=30)}[m.group(2)]
             return now - n * unit, now, f"the last {n} {m.group(2)}{'s' * (n != 1)}"
-    if re.search(r"\b(last|past)\s+(hour|day|week|month)\b", p):
+    if re.search(r"\b(last|past|previous)\s+(hour|day|week|month)\b", p):
         unit = re.search(r"(hour|day|week|month)", p).group(1)  # type: ignore[union-attr]
         span = {"hour": timedelta(hours=1), "day": timedelta(days=1), "week": timedelta(weeks=1),
                 "month": timedelta(days=30)}[unit]

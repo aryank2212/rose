@@ -13,7 +13,18 @@ import time
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
-Revert = Callable[[], Awaitable[str | None]]
+# A revert returns None or a note (success), (ok, message) to say whether it worked, or raises on failure.
+Revert = Callable[[], Awaitable["str | None | tuple[bool, str]"]]
+
+
+def revert_outcome(result: object) -> tuple[bool, str]:
+    """(worked, message) from what a revert returned. None or anything else means it worked (older reverts
+    return None, a note, or whatever the call they wrap returns); only an explicit (False, why) fails."""
+    if isinstance(result, tuple) and len(result) == 2 and isinstance(result[0], bool):
+        return result[0], str(result[1] or "").strip()[:200]
+    if isinstance(result, str):
+        return True, result.strip()[:200]
+    return True, ""
 
 
 @dataclass
@@ -51,14 +62,29 @@ class UndoLog:
         if entry.kind and guard is not None:
             from .guard import Action  # noqa: PLC0415
 
-            ran, _ = await guard.run(Action(entry.kind, f"Undo {entry.what}"), entry.revert)
+            try:
+                ran, result = await guard.run(Action(entry.kind, f"Undo {entry.what}"), entry.revert)
+            except Exception as exc:  # noqa: BLE001
+                return self._failed(entry, exc)
             if not ran:
                 return "Okay, I left it as it is."
-            self._items.remove(entry)
-            return f"Undone: {entry.what}."
-        self._items.pop()
-        await entry.revert()
-        return f"Undone: {entry.what}."
+        else:
+            try:
+                result = await entry.revert()
+            except Exception as exc:  # noqa: BLE001
+                return self._failed(entry, exc)
+        ok, message = revert_outcome(result)
+        if not ok:
+            # Keep the entry: nothing was put back, so it can be tried again.
+            return f"I couldn't undo {entry.what}" + (f": {message}" if message else ".")
+        # The list may have changed while the revert ran (or waited for Allow): drop this exact entry only.
+        self._items = [e for e in self._items if e is not entry]
+        return f"Undone: {entry.what}." + (f" {message}" if message else "")
+
+    @staticmethod
+    def _failed(entry: UndoEntry, exc: BaseException) -> str:
+        detail = str(exc).strip()[:200]
+        return f"I couldn't undo {entry.what}" + (f": {detail}" if detail else ".")
 
     def __len__(self) -> int:
         self._expire()

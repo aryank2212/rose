@@ -104,7 +104,7 @@ class System(Skill):
 
     @tool(
         "run_command",
-        "Run a terminal command and get its output. Risky commands (installs, deletes, sudo, restarts) wait for "
+        "Run a terminal command and get its output. Anything but simple read-only commands (ls, df, git status...) waits for "
         "the owner's Allow.",
         {"command": {"type": "string"}, "folder": {"type": "string"}},
         ["command"],
@@ -128,11 +128,11 @@ class System(Skill):
         tail = text[-1500:] if len(text) > 1500 else text
         return f"Exit code {proc.returncode}. Output: {tail or '(none)'}"
 
-
-def quote(cmd: list[str]) -> str:
-    return " ".join(shlex.quote(c) for c in cmd)
-
     @tool("undo_last", "Undo the last thing Rose changed (volume, brightness, an app she opened, a mood, moved files, "
                        "a code fix), within the last hour.")
     async def undo_last(self) -> str:
         return await self.ctx.undo.undo(self.ctx.guard)
+
+
+def quote(cmd: list[str]) -> str:
+    return " ".join(shlex.quote(c) for c in cmd)

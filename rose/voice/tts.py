@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,9 @@ from ..core.english import ensure_english
 log = logging.getLogger("rose.tts")
 
 VOICE_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
+# The Windows backup voice reads its text from this variable, never from the
+# command line (PowerShell treats several Unicode quote marks as quotes).
+SAY_VAR = "ROSE_SAY_TEXT"
 
 
 class Synth(Protocol):
@@ -120,28 +124,37 @@ class SystemVoice:
         return ""
 
     def command(self, text: str) -> list[str] | None:
+        """The backup voice's command. The text is never part of a script, and
+        after ``--`` it can't be taken for an option; on Windows it goes in
+        through the environment (see ``environment``)."""
         engine = self.available()
         if engine == "windows-speech":
-            safe = text.replace("'", "''")
             script = (
                 "Add-Type -AssemblyName System.Speech;"
                 "$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;"
                 "$v=$s.GetInstalledVoices()|Where-Object{$_.VoiceInfo.Culture.Name -like 'en-*'}|Select-Object -First 1;"
                 "if($v){$s.SelectVoice($v.VoiceInfo.Name)};"
-                f"$s.Speak('{safe}')"
+                f"$s.Speak([string]$env:{SAY_VAR})"
             )
             return ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
         if engine in ("espeak-ng", "espeak"):
-            return [engine, "-v", "en-us", "-s", "170", text]
+            return [engine, "-v", "en-us", "-s", "170", "--", text]
         if engine == "spd-say":
-            return ["spd-say", "-w", "-l", "en", text]
+            return ["spd-say", "-w", "-l", "en", "--", text]
+        return None
+
+    def environment(self, text: str) -> dict[str, str] | None:
+        if self.available() == "windows-speech":
+            return {**os.environ, SAY_VAR: text}
         return None
 
     async def speak(self, text: str) -> bool:
+        text = text.replace("\x00", "")  # a NUL can't go in an argument or a variable
         cmd = self.command(text)
         if not cmd:
             return False
-        self._proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603
+        self._proc = subprocess.Popen(cmd, env=self.environment(text),  # noqa: S603
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         code = await asyncio.get_running_loop().run_in_executor(None, self._proc.wait)
         self._proc = None
         return code == 0

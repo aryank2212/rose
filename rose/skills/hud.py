@@ -140,6 +140,7 @@ class Hud(Skill):
         self.gpu = GpuReader()
         self.weather = WeatherCache()
         self.feed_task: asyncio.Task | None = None
+        self.switch_task: asyncio.Task | None = None
         self._last_page = 0.0
         self._loop: asyncio.AbstractEventLoop | None = None
         # Each show bumps the generation. A right-click close remembers the generation it
@@ -157,12 +158,34 @@ class Hud(Skill):
         pages.add("hud", HUD_PAGE, "Rose HUD", phone_ok=True)
         self._set_page({"on": False})
         self.ctx.extras["hud_state"] = lambda: dict(self.state)
+        self.switch_task = self.ctx.task(self._watch_phone_switch())
 
     async def stop(self) -> None:
         self.on = self.phone_feed = False
         if self.feed_task:
             self.feed_task.cancel()
+        if self.switch_task:
+            self.switch_task.cancel()
         self._close_window()
+
+    # -- the owner's phone HUD switch -------------------------------------------------
+    async def check_phone_switch(self) -> None:
+        """Stop the phone server as soon as the owner turns phone HUD off (settings
+        reload in the background; there is no change event, so this is polled)."""
+        if self.ctx.settings.get("owner_only", "phone_hud"):
+            return
+        self.phone_feed = False
+        pages = self.ctx.extras.get("pages")
+        if pages is not None and pages.phone_on:
+            await pages.stop_phone()
+
+    async def _watch_phone_switch(self, every: float = 3.0) -> None:
+        while True:
+            try:
+                await self.check_phone_switch()
+            except Exception:  # noqa: BLE001
+                log.exception("Phone HUD switch check failed")
+            await asyncio.sleep(every)
 
     # -- readings ---------------------------------------------------------------
     def _missions(self) -> list[dict[str, Any]]:
@@ -196,6 +219,7 @@ class Hud(Skill):
         page_state.update(state)  # same dict object, so the page server sees it at once
 
     async def refresh(self, force_page: bool = False) -> dict[str, Any]:
+        await self.check_phone_switch()
         self.state = await self.snapshot()
         if self.window_on:
             call = self.ctx.extras.get("tk_call")

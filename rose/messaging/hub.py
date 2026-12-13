@@ -54,11 +54,48 @@ class MessagingHub:
         return bool(self.ctx.settings.get("owner_only", "auto_texter"))
 
     def auto_texter_allows(self, c: Contact) -> bool:
+        """Only people on your list, matched by number/JID/handle or by a name YOU gave them.
+
+        ``c.name`` may be the sender's own WhatsApp name (anyone can call
+        themselves "Mom"), so it never counts.
+        """
         if not self.auto_texter_on:
             return False
-        allowed = {str(x).lower() for x in self.ctx.settings.get("owner_only", "auto_texter_contacts")}
-        return bool(allowed) and (c.name.lower() in allowed or c.handle.lower() in allowed
-                                  or c.username.lower() in allowed)
+        entries = [str(x).strip() for x in self.ctx.settings.get("owner_only", "auto_texter_contacts")]
+        entries = [e for e in entries if e]
+        if not entries or c.handle.startswith("import:"):
+            return False
+        cc = self.ctx.settings.get("messaging", "country_code")
+        handle = c.handle.lower()
+        if c.app == "whatsapp" and "@" not in handle:
+            # A WhatsApp Web chat title stood in for the number (a group subject
+            # anyone in it can change), so it is not an identity.
+            handle = ""
+        owner_name = self.owner_name(c).lower()
+        for e in entries:
+            el = e.lower()
+            if (handle and el == handle) or (owner_name and el == owner_name):
+                return True
+            if c.app == "whatsapp" and sum(ch.isdigit() for ch in e) >= 7 and to_jid(e, cc).lower() == handle:
+                return True
+            # Instagram usernames are unique and come from Instagram's API, not from the sender.
+            if c.app == "instagram" and c.username and el.lstrip("@") == c.username.lower():
+                return True
+        return False
+
+    # Names you gave people yourself, kept apart from names that came from the
+    # sender (WhatsApp push names), which anyone can set to anything.
+    def owner_name(self, c: Contact) -> str:
+        names = self.store.get("owner_names", {}) or {}
+        return str(names.get(f"{c.app}|{c.handle}", ""))
+
+    def name_contact(self, c: Contact, name: str) -> Contact:
+        """Call only for a name the owner gave (adding or editing a contact)."""
+        name = name.strip()
+        names = dict(self.store.get("owner_names", {}) or {})
+        names[f"{c.app}|{c.handle}"] = name
+        self.store.put("owner_names", names)
+        return self.remember(c.app, c.handle, name=name, username=c.username)
 
     # -- people ---------------------------------------------------------------------
     def resolve(self, who: str, app: str | None = None) -> Resolved:
@@ -77,10 +114,52 @@ class MessagingHub:
 
     def remember(self, app: str, handle: str, name: str = "", username: str = "") -> Contact:
         c = Contact(app=app, handle=handle, name=name or username or handle, username=username)
-        important = {str(x).lower() for x in self.ctx.settings.get("messaging", "important_contacts")}
-        c.important = c.name.lower() in important
+        # ``name`` may be the sender's own WhatsApp/Instagram name, so it never
+        # makes anyone important; only a name you gave them or their number/handle does.
+        c.important = self._on_important_list(c)
         self.store.save_contact(c)
         return self.store.contact(app, handle) or c
+
+    def _on_important_list(self, c: Contact) -> bool:
+        entries = [str(x).strip() for x in self.ctx.settings.get("messaging", "important_contacts")]
+        entries = [e for e in entries if e]
+        if not entries or c.handle.startswith("import:"):
+            return False
+        cc = self.ctx.settings.get("messaging", "country_code")
+        handle = c.handle.lower()
+        if c.app == "whatsapp" and "@" not in handle:
+            handle = ""  # a WhatsApp Web chat title, which anyone in the chat can change
+        owner_name = self.owner_name(c).lower()
+        for e in entries:
+            el = e.lower()
+            if (owner_name and el == owner_name) or (handle and el == handle):
+                return True
+            if c.app == "whatsapp" and handle and sum(ch.isdigit() for ch in e) >= 7 and to_jid(e, cc).lower() == handle:
+                return True
+            # Instagram usernames are unique; only an entry written as @username counts.
+            if c.app == "instagram" and c.username and el.startswith("@") and el[1:] == c.username.lower():
+                return True
+        return False
+
+    def recipient(self, c: Contact) -> str:
+        """How a contact is named where you approve a send.
+
+        A name that came from the sender (anyone can call themselves "Mom") gets
+        the end of their number, so a look-alike shows up as a different person.
+        """
+        if self.owner_name(c):
+            return c.label
+        digits = "".join(ch for ch in c.handle.split("@")[0] if ch.isdigit())
+        if len(digits) >= 4:
+            label_digits = "".join(ch for ch in c.label if ch.isdigit())
+            if not any(ch.isalpha() for ch in c.label) and len(label_digits) >= 7 and digits.endswith(label_digits[-7:]):
+                return c.label  # the label is already this number
+            return f"{c.label} (\u2026{digits[-4:]})"
+        if c.app == "instagram" and c.username and c.username.lower() != c.label.lower():
+            return f"{c.label} (@{c.username})"
+        if c.app == "whatsapp" and "@" not in c.handle:
+            return f"{c.label} (chat name, number unknown)"
+        return c.label
 
     async def sync_instagram_contacts(self) -> int:
         if not self.instagram:
@@ -117,8 +196,10 @@ class MessagingHub:
         if not text:
             raise SendError("The message is empty.")
         if not approved:
-            action = Action("send_message", f"Send to {c.label} on {c.app.capitalize()}: \"{text}\"",
-                            {"to": c.label, "app": c.app, "text": text})
+            to = self.recipient(c)
+            action = Action("send_message", f"Send to {to} on {c.app.capitalize()}: \"{text}\"",
+                            {"to": to, "app": c.app, "handle": c.handle,
+                             "name_from": "you" if self.owner_name(c) else "them", "text": text})
             if not await self.ctx.guard.approve(action):
                 raise SendError("Not sent: you didn't allow it.")
         sent = await self._deliver(c, text)
