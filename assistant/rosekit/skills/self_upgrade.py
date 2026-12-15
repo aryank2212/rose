@@ -6,6 +6,11 @@ pyproject.toml). Updating needs your Allow: a git checkout gets
 `git pull --ff-only`, otherwise pip upgrades from the repo. Rose never
 restarts herself; she tells you to. Once a week she checks quietly and only
 tells you when there's something new.
+
+Inside Rose 1.x (ctx.extras["rose_core"], set by Rose's kit host) the version
+comes from the repo's rose-core branch and the update is a fast-forward pull
+of rose-core into the git clone Rose runs from, only when that clone is on
+rose-core. main is never touched.
 """
 
 from __future__ import annotations
@@ -120,9 +125,19 @@ class SelfUpgrade(Skill):
         async with httpx.AsyncClient(timeout=20, headers=headers, follow_redirects=True) as c:
             return await c.get(url)
 
+    def _core(self):  # noqa: ANN202
+        return self.ctx.extras.get("rose_core")
+
+    def current_version(self) -> str:
+        core = self._core()
+        return core.current() if core is not None else rose.__version__
+
     async def latest_version(self) -> str:
-        """Newest version on GitHub: the latest release, else main's pyproject.toml."""
+        """Newest version on GitHub: the latest release, else main's pyproject.toml (Rose 1.x: rose-core)."""
         repo = self.repo()
+        core = self._core()
+        if core is not None:
+            return await core.latest(repo, self._fetch)
         try:
             r = await self._fetch(f"{GITHUB_API}/repos/{repo}/releases/latest")
             if r.status_code == 200:
@@ -182,8 +197,9 @@ class SelfUpgrade(Skill):
         latest = await self.latest_version()
         state["checked"] = now
         said = None
-        if is_newer(latest, rose.__version__) and state.get("told") != latest:
-            said = f"There's a new version of me, {latest}. You have {rose.__version__}. Say update Rose when you want it."
+        cur = self.current_version()
+        if is_newer(latest, cur) and state.get("told") != latest:
+            said = f"There's a new version of me, {latest}. You have {cur}. Say update Rose when you want it."
             state["told"] = latest
             await self.ctx.notice(said, priority="normal", kind="upgrade")
         self.store.save(state)
@@ -197,7 +213,7 @@ class SelfUpgrade(Skill):
         except RuntimeError as exc:
             return str(exc)
         self.latest = latest
-        cur = rose.__version__
+        cur = self.current_version()
         if is_newer(latest, cur):
             return f"Version {latest} is out; you have {cur}. Say update Rose to install it."
         return f"You're up to date on version {cur}."
@@ -210,12 +226,18 @@ class SelfUpgrade(Skill):
             repo = self.repo()
         except RuntimeError as exc:
             return str(exc)
-        cur = rose.__version__
+        cur = self.current_version()
         if not is_newer(latest, cur):
             return f"You're already on the newest version, {cur}."
-        git_root = find_git_root(Path(rose.__file__).resolve().parent)
-        argv = upgrade_argv(git_root, repo, sys.executable)
-        how = f"git pull --ff-only in {git_root}" if git_root else f"pip install --upgrade from github.com/{repo}"
+        core = self._core()
+        if core is not None:
+            argv, how = await core.plan(repo)
+            if argv is None:
+                return how
+        else:
+            git_root = find_git_root(Path(rose.__file__).resolve().parent)
+            argv = upgrade_argv(git_root, repo, sys.executable)
+            how = f"git pull --ff-only in {git_root}" if git_root else f"pip install --upgrade from github.com/{repo}"
         ran, result = await self.ctx.guard.run(
             Action("install", f"Update Rose from {cur} to {latest}",
                    {"from": cur, "to": latest, "how": how, "command": " ".join(argv)}),

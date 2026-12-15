@@ -297,7 +297,7 @@ async def test_weekly_check_announces_once(monkeypatch):
 
 
 def test_files_have_no_secrets():
-    root = Path(__file__).resolve().parents[1] / "rose" / "skills"
+    root = Path(__file__).resolve().parents[2] / "rosekit" / "skills"
     for name in ("scaffolder", "ci_announcer", "commit_writer", "skill_forge", "self_upgrade", "_devtools"):
         text = (root / f"{name}.py").read_text()
         assert "ghp_" not in text and "github_pat_" not in text

@@ -5,6 +5,7 @@ five minutes). Restarting anything asks you first."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import shlex
 import time
@@ -13,6 +14,7 @@ from ..core.skills import Skill
 from ..core.tools import tool
 
 _NAME_OK = re.compile(r"^[A-Za-z0-9_.@-]+$")
+log = logging.getLogger("rose.homelab")
 
 
 class Homelab(Skill):
@@ -23,6 +25,7 @@ class Homelab(Skill):
         self.task: asyncio.Task | None = None
         self.last: dict[str, bool] = {}
         self.down_since: dict[str, float] = {}
+        self.reached = False   # anton answered at least once since start (until then, problems aren't spoken)
 
     # -- settings -----------------------------------------------------------
     def _cfg(self, key: str):  # noqa: ANN202
@@ -33,9 +36,22 @@ class Homelab(Skill):
         user = self._cfg("ssh_user")
         return f"{user}@{self._cfg('host')}" if user else str(self._cfg("host"))
 
+    def link(self):  # noqa: ANN201
+        """Rose's own way to reach this machine (her MACHINES / ANTON_HOST and SSH keys), when she has one."""
+        machines = self.ctx.extras.get("rose_machines")
+        if machines is None or not self._cfg("host"):
+            return None
+        try:
+            return machines.link(str(self._cfg("host")), str(self._cfg("ssh_user") or ""))
+        except Exception:  # noqa: BLE001
+            return None
+
     async def ssh(self, command: str, timeout: float = 20) -> tuple[int, str]:
         if not self._cfg("host"):
             return 255, "No homelab host is set in Rose's settings."
+        link = self.link()
+        if link is not None:
+            return await link.ssh(command, timeout)
         argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", self.host, command]
         try:
             proc = await asyncio.create_subprocess_exec(*argv, stdout=asyncio.subprocess.PIPE,
@@ -112,7 +128,7 @@ class Homelab(Skill):
                 states = await self.check()
                 if unreachable_told:
                     unreachable_told = False
-                    await self._notice(f"{self._cfg('host')} is reachable again.")
+                    await self._notice(f"{self._cfg('host')} is reachable again.", spoken=self.reached)
                 for name, up in states.items():
                     before = self.last.get(name)
                     if before is not None and before != up:
@@ -124,19 +140,23 @@ class Homelab(Skill):
                             await self._notice(f"The {name} on {self._cfg('host')} just went down.")
                     elif before is None and not up:
                         self.down_since[name] = time.time()
-                        await self._notice(f"The {name} on {self._cfg('host')} is down.")
+                        await self._notice(f"The {name} on {self._cfg('host')} is down.", spoken=self.reached)
                 self.last = states
+                self.reached = True
             except ConnectionError as exc:
                 if not unreachable_told:
                     unreachable_told = True
-                    await self._notice(f"I can't reach {self._cfg('host')}. {exc}")
+                    # At start-up (anton never answered yet) this is shown once on the screen and logged, not
+                    # spoken: anton may simply be off, or this computer away from home.
+                    log.info("homelab %s not reachable: %s", self._cfg("host"), str(exc)[:200])
+                    await self._notice(f"I can't reach {self._cfg('host')}. {exc}", spoken=self.reached)
             except Exception:  # noqa: BLE001
                 pass
             await asyncio.sleep(max(1, int(self._cfg("watch_minutes"))) * 60)
 
-    async def _notice(self, text: str) -> None:
+    async def _notice(self, text: str, spoken: bool = True) -> None:
         self.ctx.activity.record("homelab", text)
-        await self.ctx.bus.emit("notice", kind="homelab", priority="high", text=text)
+        await self.ctx.bus.emit("notice", kind="homelab", priority="high" if spoken else "normal", text=text)
 
     # -- tools --------------------------------------------------------------------
     @tool("homelab_status", "anton at a glance: uptime, load, disk, memory, containers and tunnels.")

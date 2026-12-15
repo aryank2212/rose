@@ -27,7 +27,7 @@ import tokenize
 import httpx
 
 from ..core.paths import skills_dir
-from ..core.skills import Skill
+from ..core.skills import Skill, kit_imports
 from ..core.tools import tool
 
 BANNED_MODULES = {"subprocess", "socket", "ctypes", "cffi", "pty", "multiprocessing", "shutil", "importlib", "marshal",
@@ -40,7 +40,32 @@ BANNED_NAMES = {"eval", "exec", "compile", "__import__", "__builtins__"}
 OS_PROCESS_PREFIXES = ("exec", "spawn", "posix_spawn", "fork")
 OS_PROCESS_NAMES = {"popen", "system", "startfile", "kill", "killpg", "forkpty"}
 ATTR_FUNCS = {"getattr", "setattr", "delattr"}
-ROSE_INTERNALS = {"_speak", "guard", "approve", "answer", "secrets"}
+ROSE_INTERNALS = {"_speak", "guard", "approve", "answer", "secrets", "extras"}
+# Modules that read a .env file (Rose's keys live in one).
+SECRET_READERS = {"dotenv"}
+
+
+def host_modules() -> frozenset[str]:
+    """Rose 1.x's own modules (config, tools, machines, rose, ...): they sit next to the kit and hold her keys and
+    her un-asked powers, so a shared or forged skill may not import them. Standard-library names never count."""
+    import sys
+    from pathlib import Path
+
+    import rosekit
+
+    home = Path(rosekit.__file__).resolve().parent.parent
+    names: set[str] = set()
+    try:
+        for p in home.iterdir():
+            if p.name.startswith((".", "_")) or p.name in ("rosekit", "tests"):
+                continue
+            if p.suffix == ".py":
+                names.add(p.stem)
+            elif p.is_dir() and p.name.isidentifier():
+                names.add(p.name)
+    except OSError:
+        pass
+    return frozenset(names - set(sys.stdlib_module_names))
 # Dunder attributes that reach around the checks above (settings.__dict__["secrets"], f.__globals__, ...).
 BANNED_DUNDERS = {"__dict__", "__globals__", "__builtins__", "__subclasses__", "__getattribute__", "__code__",
                   "__closure__", "__self__", "__func__", "__mro__", "__bases__", "__base__"}
@@ -97,7 +122,7 @@ def check_source(source: str | bytes, strict: bool = True) -> list[str]:
 
     The checks read exactly the text Python will compile (see source_text), whatever the file declares."""
     try:
-        source = source_text(source)
+        source = kit_imports(source_text(source))  # what Rose runs: first-Rose imports read as the kit's
     except ValueError as exc:
         return [str(exc)]
     try:
@@ -123,15 +148,20 @@ def check_source(source: str | bytes, strict: bool = True) -> list[str]:
             for a in n.names:
                 imported.add(a.asname or a.name)
     called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    host = host_modules()
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             for a in n.names:
                 if a.name.split(".")[0] in BANNED_MODULES:
                     problems.append(f"it imports {a.name}")
+                if a.name.split(".")[0] in host or a.name.split(".")[0] in SECRET_READERS:
+                    problems.append(f"it imports Rose's own {a.name}")
         elif isinstance(n, ast.ImportFrom):
             mod = (n.module or "").split(".")[0]
             if mod in BANNED_MODULES:
                 problems.append(f"it imports {n.module}")
+            if n.level == 0 and (mod in host or mod in SECRET_READERS):
+                problems.append(f"it imports Rose's own {n.module}")
             for a in n.names:
                 if a.name in BANNED_MODULES or a.name in BANNED_NAMES:
                     problems.append(f"it imports {a.name}")

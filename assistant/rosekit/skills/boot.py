@@ -36,7 +36,9 @@ class Boot(Skill):
             self.ctx.task(self.announce())  # don't hold up the other start-up handlers
 
     async def announce(self) -> None:
-        line = await self.roll_call()
+        # Spoken at start-up: a homelab that isn't answering is left out (the homelab skill shows it on the
+        # screen once); asking for the roll call later still says it.
+        line = await self.roll_call(startup=True)
         await speak_aside(self.ctx, line)
 
     async def _homelab(self, sm: Any, budget: float) -> bool | None:
@@ -49,7 +51,7 @@ class Boot(Skill):
             return False
         return code == 0
 
-    async def roll_call(self) -> str:
+    async def roll_call(self, startup: bool = False) -> str:
         started = time.monotonic()
         sm = self.ctx.extras.get("skill_manager")
         failed = sm.failed if sm is not None else (self.ctx.extras.get("skills_failed") or {})
@@ -67,7 +69,7 @@ class Boot(Skill):
             owner=self.ctx.owner,
             voice_ok=self.ctx.extras.get("voice_loop") is not None,
             failed=len(failed),
-            homelab=homelab,
+            homelab=None if startup and homelab is False else homelab,
             host=self.ctx.settings.get("homelab", "host"),
             reminders_today=reminders_today(getattr(basics, "items", []) or [], datetime.now()),
             mission=mission,

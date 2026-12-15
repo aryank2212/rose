@@ -31,6 +31,8 @@ QUICK_S = 25.0                 # a kit tool that takes longer than this finishes
 # Skills that would duplicate something Rose (CLOVE) already does her own way; Rose's version stays in charge.
 SKIP_SKILLS = {"basics", "messages", "selfcheck", "boot_core"}
 ENABLED = os.environ.get("ROSE_KIT", "1").strip().lower() not in ("0", "off", "false", "no")
+TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]{1,63}$")          # kit_homelab: what a kit tool name looks like
+MAX_ARGS_BYTES = 20000                                    # kit_homelab: a kit call's arguments, as JSON
 
 
 def _words(text: str) -> set[str]:
@@ -124,6 +126,8 @@ class KitHost:
         ctx = Context(settings=settings)
         ctx.guard.timeout = ASK_TIMEOUT_S
         ctx.brain = KitBrain(self.a)
+        import kit_homelab  # kit_homelab: Rose's anton setup, rose-core self-upgrade, secrets out of logs
+        kit_homelab.attach(ctx)  # kit_homelab
         try:
             from rosekit.desktop import make_desktop
             ctx.desktop = make_desktop(settings.get("desktop", "backend"))
@@ -174,13 +178,13 @@ class KitHost:
     # ---- what the kit says and shows ------------------------------------------------------------------
     async def _say(self, text: str) -> None:
         """The kit wants something said: Rose says it in her own voice (English only, like everything she says)."""
-        text = str(text).strip()
+        text = _clean(str(text).strip())  # kit_homelab
         if text:
             await self.a.notify(f"[System note from Rose's feature kit] Say this to him, in your own words, in one or "
                                 f"two short sentences: {text[:600]}")
 
     def _show(self, kind: str, text: str) -> None:
-        text = str(text or "").strip()
+        text = _clean(str(text or "").strip())  # kit_homelab
         if not text or kind in ("you", "rose", "mode"):
             return
         try:
@@ -204,41 +208,57 @@ class KitHost:
     # ---- approvals: Rose's plan card and his yes -------------------------------------------------------
     async def _approver(self, action) -> bool | None:
         """A kit action needs his yes: show it as a Rose plan (Notch card + the window), ask him through the model,
-        and wait for the answer that plan gets. Returns None (no answer) if another plan replaces it."""
+        and wait for the answer that plan gets. Only this plan's own yes counts: an approval window Rose's earlier
+        plan opened (approved_until) is closed while the kit asks, a plan that replaces this one is a no, and a
+        question that ends unanswered is taken down so a late yes can't approve anything."""
         tb = self.a.tools
-        summary = str(getattr(action, "summary", "") or getattr(action, "kind", "do this"))[:240]
-        plan = {"title": "Rose needs your yes", "steps": [{"text": summary, "status": "pending", "note": ""}],
-                "approval": "pending", "kit_action": getattr(action, "id", "")}
+        summary = _clean(str(getattr(action, "summary", "") or getattr(action, "kind", "do this")))  # kit_homelab
+        lines = [ln.rstrip() for ln in summary.splitlines() if ln.strip()] or ["do this"]
+        steps = [{"text": ln[:300], "status": "pending", "note": ""} for ln in lines[:40]]
+        if len(lines) > 40:
+            steps.append({"text": f"... and {len(lines) - 40} more lines", "status": "pending", "note": ""})
+        plan = {"title": "Rose needs your yes", "steps": steps, "approval": "pending",
+                "kit_action": getattr(action, "id", ""), "managed": True}
         tb.plan = plan
+        tb.approved_until = 0       # kit_homelab: no earlier yes carries over to this question
         tb._push_plan()
         try:
             self.a.notch.ask_approval(plan)
         except Exception:  # noqa: BLE001
             pass
         self.waiting[plan["kit_action"]] = plan
-        await self.a.notify(f"[System note] Before it does this, his yes is needed: {summary}. Ask him in one short "
+        head = lines[0][:240] + (" (the rest is on the screen)" if len(lines) > 1 or len(lines[0]) > 240 else "")
+        await self.a.notify(f"[System note] Before it does this, his yes is needed: {head}. Ask him in one short "
                             "sentence. His yes or no is recorded by itself (or call record_approval).")
         end = time.monotonic() + ASK_TIMEOUT_S
         try:
             while time.monotonic() < end:
                 if tb.plan is not plan:
-                    return None
+                    return False      # kit_homelab: replaced by another question: not a yes
                 if plan.get("approval") == "approved":
                     tb.approved_until = 0     # his yes covers this one kit action, not Rose's own risky tools
                     return True
                 if plan.get("approval") == "declined":
                     return False
-                await asyncio.sleep(0.25)
+                await asyncio.sleep(0.1)
             return None
         finally:
             self.waiting.pop(plan["kit_action"], None)
+            if tb.plan is plan and plan.get("approval") == "pending":   # kit_homelab: unanswered: take it down
+                plan["approval"] = "expired"
+                tb.approved_until = 0
+                try:
+                    tb._push_plan()
+                    self.a.notch.approval_settled()
+                except Exception:  # noqa: BLE001
+                    pass
 
     # ---- the two tools the model sees -----------------------------------------------------------------
     def _tools(self) -> list:
         if not self.ctx:
             return []
         tb = self.ctx.tools
-        return [t for n in tb.names if (t := tb.get(n)) is not None]
+        return [t for n in tb.names if (t := tb.get(n)) is not None and _callable(t)]  # kit_homelab: no hidden tools
 
     async def _wait_ready(self) -> str:
         if self.ready is not None and not self.ready.is_set():
@@ -288,8 +308,11 @@ class KitHost:
         if not isinstance(args, dict):
             return "error: args must be a JSON object"
         tools = {t.name: t for t in self._tools()}
-        if name not in tools:
+        if name not in tools or not _callable(tools[name]):  # kit_homelab
             return f"error: the kit has no tool called {name}; use kit_find first"
+        args, problem = _check_args(tools[name], args)  # kit_homelab
+        if problem:
+            return f"error: {problem}"
         task = asyncio.ensure_future(self.ctx.tools.call(name, args))
         end = time.monotonic() + QUICK_S
         while not task.done() and time.monotonic() < end and not self.waiting:
@@ -309,16 +332,65 @@ class KitHost:
             out = task.result()
         except Exception as exc:  # noqa: BLE001
             log.exception("kit tool %s failed", name)
-            return f"error: {name} failed: {str(exc)[:200]}"
+            return f"error: {name} failed: {_clean(str(exc))[:200]}"
         if isinstance(out, (dict, list)):
             out = json.dumps(out, ensure_ascii=False, default=str)
-        return str(out if out is not None else "Done.")[:4000]
+        return _clean(str(out if out is not None else "Done."))[:4000]  # kit_homelab
 
     async def _late(self, name: str, task: asyncio.Task) -> None:
         if task.cancelled():
             return
         await self.a.notify(f"[System note] The kit tool {name} finished: {self._result(name, task)[:1500]} "
                             "Tell him the result in one or two short sentences.")
+
+
+# ---- kit_homelab: what kit_run may call and with what --------------------------------------------------
+def _clean(text: str) -> str:
+    try:
+        import kit_homelab
+        return kit_homelab.redact(text)
+    except Exception:  # noqa: BLE001
+        return text
+
+
+def _callable(t: Any) -> bool:
+    """Not a hidden tool: a plain name, no owner-only switch in it, and not from a skill Rose keeps for herself."""
+    from rosekit.core.tools import FORBIDDEN_TOOL_WORDS
+    name = str(getattr(t, "name", ""))
+    return (bool(TOOL_NAME.match(name)) and not any(w in name.lower() for w in FORBIDDEN_TOOL_WORDS)
+            and getattr(t, "owner_skill", "") not in SKIP_SKILLS and callable(getattr(t, "handler", None)))
+
+
+_TYPES = {"string": (str,), "integer": (int,), "number": (int, float), "boolean": (bool,), "array": (list,),
+          "object": (dict,)}
+
+
+def _check_args(t: Any, args: dict) -> tuple[dict, str]:
+    """Only the arguments the tool declares, each of its declared kind. Anything else is dropped (and said)."""
+    try:
+        if len(json.dumps(args, default=str)) > MAX_ARGS_BYTES:
+            return {}, "those arguments are too long"
+    except (TypeError, ValueError):
+        return {}, "args must be plain JSON values"
+    props = (getattr(t, "parameters", None) or {}).get("properties") or {}
+    out: dict = {}
+    for key, value in args.items():
+        if not isinstance(key, str) or key not in props:
+            continue
+        kind = str((props.get(key) or {}).get("type") or "")
+        want = _TYPES.get(kind)
+        if want and kind != "boolean" and isinstance(value, bool):
+            return {}, f"{key} should be {kind}, not true/false"
+        if want and not isinstance(value, want):
+            if kind == "string" and isinstance(value, (int, float)):
+                value = str(value)
+            elif kind in ("integer", "number") and isinstance(value, str) \
+                    and re.fullmatch(r"-?\d+(\.\d+)?", value.strip()):
+                value = float(value) if kind == "number" else int(float(value))
+            else:
+                return {}, f"{key} should be {kind}"
+        out[key] = value
+    return out, ""
 
 
 def _get(event: Any, key: str, default: Any = None) -> Any:

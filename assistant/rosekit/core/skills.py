@@ -11,6 +11,10 @@ A skill file defines a subclass of ``Skill``::
     from rosekit.core.skills import Skill
     from rosekit.core.tools import tool
 
+(Files written for the first Rose import ``rose.core...`` instead; inside Rose 1.x
+``rose`` is Rose's own main module, so those imports are read as ``rosekit``
+when the file is loaded. See ``kit_imports``.)
+
     class Coffee(Skill):
         name = "coffee"
 
@@ -22,12 +26,14 @@ A skill file defines a subclass of ``Skill``::
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import importlib
 import importlib.util
 import inspect
 import logging
 import pkgutil
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -38,6 +44,47 @@ if TYPE_CHECKING:
     from .context import Context
 
 log = logging.getLogger("rose.skills")
+
+# The parts of the kit a first-Rose skill file may import as ``rose.<part>`` (or ``from rose import <part>``).
+KIT_PARTS = frozenset({"core", "skills", "desktop", "voice", "ui", "messaging", "brain", "app"})
+_KIT_NAMES = KIT_PARTS | {"__version__"}
+
+
+def _kit_part(dotted: str) -> bool:
+    parts = dotted.split(".")
+    return parts[0] == "rose" and (len(parts) == 1 or parts[1] in KIT_PARTS)
+
+
+def kit_imports(source: str) -> str:
+    """A skill file's text with the first Rose's imports pointed at the kit: ``from rose.core.tools import
+    tool`` -> ``from rosekit.core.tools import tool``, ``import rose`` -> ``import rosekit as rose``.
+
+    Only import statements of the kit's own parts change (found with ``ast``, so strings and comments stay as
+    they are). ``import rose.<anything else>`` and ``from rose import <anything else>`` are left alone: inside
+    Rose 1.x those reach Rose's own main module, which a skill file has no business importing."""
+    if "rose" not in source:
+        return source
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return source
+    lines = source.splitlines(keepends=True)
+    for n in ast.walk(tree):
+        i = getattr(n, "lineno", 0) - 1
+        if isinstance(n, ast.ImportFrom) and n.level == 0 and n.module and _kit_part(n.module):
+            if n.module == "rose" and not all(a.name in _KIT_NAMES for a in n.names):
+                continue
+            lines[i] = re.sub(r"\bfrom(\s+)rose\b(?!kit)", r"from\1rosekit", lines[i], count=1)
+        elif isinstance(n, ast.Import) and len(n.names) == 1 and _kit_part(n.names[0].name):
+            a = n.names[0]
+            if a.asname:
+                lines[i] = re.sub(r"\bimport(\s+)rose\b(?!kit)", r"import\1rosekit", lines[i], count=1)
+            elif a.name == "rose":
+                lines[i] = re.sub(r"\bimport(\s+)rose\b(?!kit)", r"import\1rosekit as rose", lines[i], count=1)
+            else:  # import rose.core.tools -> the name "rose" must still lead to the kit
+                lines[i] = re.sub(r"\bimport(\s+)rose(\.[\w.]+)", r"import\1rosekit\2; import rosekit as rose",
+                                  lines[i], count=1)
+    return "".join(lines)
 
 
 class Skill:
@@ -150,8 +197,10 @@ class SkillManager:
             if spec is None or spec.loader is None:
                 raise ImportError("cannot read file")
             module = importlib.util.module_from_spec(spec)
+            # Read the file as Python would (its encoding line too), with first-Rose imports pointed at the kit.
+            code = compile(kit_imports(importlib.util.decode_source(path.read_bytes())), str(path), "exec")
             sys.modules[module_name] = module
-            spec.loader.exec_module(module)
+            exec(code, module.__dict__)  # noqa: S102 - his own skill file, as importing it would
         except Exception as exc:  # noqa: BLE001
             self.failed[path.stem] = str(exc)
             await self.ctx.bus.emit("skill.failed", name=path.stem, error=str(exc))

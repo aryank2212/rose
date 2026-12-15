@@ -270,6 +270,9 @@ class SmartHome(Skill):
             raise HomeError("I need a Home Assistant token: make a long-lived token in your Home Assistant "
                             "profile and put it in Rose's secrets as HOME_ASSISTANT_TOKEN.")
         url = str(self.ctx.settings.get("home", "url")).strip()
+        machines = self.ctx.extras.get("rose_machines")  # Rose 1.x: the default address means Rose's own anton
+        if machines is not None:
+            url = machines.ha_url(url, str(self.ctx.settings.get("homelab", "host") or "anton"))
         if not re.match(r"https?://", url):
             raise HomeError("The Home Assistant address in settings should start with http.")
         return HomeAssistant(url, token, float(self.ctx.settings.get("home", "timeout")), self.transport)
