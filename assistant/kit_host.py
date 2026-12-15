@@ -25,6 +25,7 @@ import time
 from typing import Any
 
 from kit_voice import KIT_HIDDEN_TOOLS, KitVoice, hidden_reply  # kit_voice
+import kit_overlap  # kit_overlap
 
 log = logging.getLogger("rose.kit")
 
@@ -158,6 +159,7 @@ class KitHost:
         kit_screen.adapt(self)  # kit_screen: Rose's own boot, welcome back, persona, earcons, pages
         self.skills.start_watching()
         await self.voice.loaded(self.skills)   # kit_voice
+        kit_overlap.install(self)  # kit_overlap: CLOVE owns what both have; the kit adds its part
         ctx.bus.emit_soon("rose.started", source="kit")
         n = len(ctx.tools.names)
         log.info("feature kit ready: %d skills, %d tools, %d failed (%s)", len(self.skills.skills), n,
@@ -173,6 +175,7 @@ class KitHost:
     async def stop(self) -> None:
         if not self.ctx:
             return
+        kit_overlap.uninstall()  # kit_overlap
         import kit_messages; kit_messages.detach(self)  # noqa: E702  # kit_messages
         self.voice.detach()                    # kit_voice (undo in reverse: voice wraps the screen)
         __import__("kit_screen").uninstall(self)  # kit_screen
@@ -200,6 +203,9 @@ class KitHost:
     async def _on_notice(self, event: Any) -> None:
         text = str(_get(event, "text", "")).strip()
         if not text:
+            return
+        if kit_overlap.screen_notice(self, text, str(_get(event, "priority", "normal")),  # kit_overlap: mute/DND/focus
+                                     str(_get(event, "kind", "notice"))):
             return
         if _get(event, "priority", "normal") in ("high", "urgent"):
             await self._say(text)
@@ -264,7 +270,7 @@ class KitHost:
             return []
         tb = self.ctx.tools
         return [t for n in tb.names if (t := tb.get(n)) is not None and _callable(t)
-                and n not in KIT_HIDDEN_TOOLS]  # kit_homelab: no hidden tools; kit_voice: hidden
+                and n not in KIT_HIDDEN_TOOLS and kit_overlap.visible(n)]  # kit_homelab, kit_voice, kit_overlap
 
     async def _wait_ready(self) -> str:
         if self.ready is not None and not self.ready.is_set():
@@ -289,8 +295,8 @@ class KitHost:
                 scored.append((score, t))
         scored.sort(key=lambda x: (-x[0], x[1].name))
         if not scored:
-            return (f"No kit feature matches \"{query}\". Try other words, or use one of your own tools. "
-                    f"(The kit has {len(self._tools())} tools.)")
+            return kit_overlap.with_hint(query, f"No kit feature matches \"{query}\". Try other words, or use one "  # kit_overlap
+                                         f"of your own tools. (The kit has {len(self._tools())} tools.)")
         lines = []
         for _s, t in scored[:max(1, min(int(limit or 8), 15))]:
             props = (t.parameters or {}).get("properties") or {}
@@ -299,8 +305,8 @@ class KitHost:
                              + (f" ({(v or {}).get('description')})" if (v or {}).get("description") else "")
                              for k, v in props.items())
             lines.append(f"- {t.name}({args}): {t.description}")
-        return ("Kit tools that fit (call kit_run with tool and args as a JSON object; ? = optional):\n"
-                + "\n".join(lines))
+        return kit_overlap.with_hint(query, "Kit tools that fit (call kit_run with tool and args as a JSON object; "  # kit_overlap
+                                     "? = optional):\n" + "\n".join(lines))
 
     async def run_tool(self, name: str, args: Any) -> str:
         if (err := await self._wait_ready()):
@@ -316,6 +322,8 @@ class KitHost:
         if name in KIT_HIDDEN_TOOLS:                                   # kit_voice: Rose's own tool does it
             return hidden_reply(name)
         tools = {t.name: t for t in self._tools()}
+        if not kit_overlap.visible(name):  # kit_overlap
+            return f"error: Rose does this herself; use her own tool: {kit_overlap.KIT_HIDDEN_TOOLS[name]}"
         if name not in tools or not _callable(tools[name]):  # kit_homelab
             return f"error: the kit has no tool called {name}; use kit_find first"
         args, problem = _check_args(tools[name], args)  # kit_homelab
