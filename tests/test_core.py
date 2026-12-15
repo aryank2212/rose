@@ -185,7 +185,7 @@ async def test_key_goes_in_header_not_url_and_tool_loop_works():
         body = json.loads(req.content)
         if len(seen) == 1:
             assert body["tools"][0]["functionDeclarations"]
-            assert body["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}
+            assert "thinkingConfig" not in body["generationConfig"]  # 3.x models refuse a budget
             return httpx.Response(200, json={"candidates": [{"content": {"role": "model", "parts": [
                 {"functionCall": {"name": "get_time", "args": {}}}]}}]})
         assert body["contents"][-1]["parts"][0]["functionResponse"]["name"] == "get_time"

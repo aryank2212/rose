@@ -80,6 +80,7 @@ class Gemini:
     client: httpx.AsyncClient | None = None
     switched_from: str = ""      # the model we moved off, if Google refused the configured one
     _think_cfg: bool = True      # send thinkingConfig; dropped if a model refuses it
+    _plain: bool = False         # send no generationConfig at all, if a model refuses ours
 
     def __post_init__(self) -> None:
         if not self.api_key:
@@ -92,8 +93,11 @@ class Gemini:
             "contents": contents,
             "generationConfig": {"temperature": 0.6, "maxOutputTokens": 512},
         }
-        if not self.think and self._think_cfg:
+        # Only 2.x models take a thinking budget; newer ones reject it as an invalid argument.
+        if not self.think and self._think_cfg and self.model.startswith("gemini-2"):
             body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
+        if self._plain:
+            del body["generationConfig"]
         if self.tools is not None and len(self.tools):
             body["tools"] = [{"functionDeclarations": self.tools.declarations()}]
         return body
@@ -135,9 +139,14 @@ class Gemini:
 
     async def _post(self, contents: list[dict[str, Any]]) -> dict[str, Any]:
         status, data, msg = await self._send(contents)
-        for _ in range(2):  # at most two fixes: drop the thinking budget, or move to a working model
-            if status == 400 and "thinking" in msg.lower() and self._think_cfg:
+        for _ in range(3):  # at most three fixes: thinking budget, our settings, or a working model
+            if status == 400 and self._think_cfg and self.model.startswith("gemini-2") and (
+                    "thinking" in msg.lower() or "invalid argument" in msg.lower()):
                 self._think_cfg = False  # this model doesn't take a thinking budget: ask again without it
+            elif status == 400 and "invalid argument" in msg.lower() and not self._plain:
+                log.warning("Gemini %s refused Rose's generation settings; asking again with its defaults.",
+                            self.model)
+                self._plain = True
             elif model_gone(status, msg) and not self.switched_from:
                 new = best_model(await self.list_models())
                 if not new or new == self.model:

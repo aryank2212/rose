@@ -92,6 +92,21 @@ async def test_when_nothing_works_the_error_says_what_to_do():
     assert "rose models" in str(e.value) and FAKE_KEY not in str(e.value)
 
 
+async def test_new_models_get_no_thinking_budget():
+    bodies = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        bodies.append(body)
+        if "thinkingConfig" in body["generationConfig"]:
+            return httpx.Response(400, json={"error": {"message": "Request contains an invalid argument."}})
+        return ok()
+
+    b = brain(handler, DEFAULT_MODEL)
+    assert await b.ask("hi") == "Hi."
+    assert len(bodies) == 1 and "thinkingConfig" not in bodies[0]["generationConfig"]
+
+
 async def test_model_that_refuses_a_thinking_budget_is_asked_again_without_it():
     bodies = []
 
@@ -102,7 +117,7 @@ async def test_model_that_refuses_a_thinking_budget_is_asked_again_without_it():
             return httpx.Response(400, json={"error": {"message": "Thinking budget is not supported for this model."}})
         return ok()
 
-    b = brain(handler, DEFAULT_MODEL)
+    b = brain(handler, "gemini-2.5-flash")
     assert await b.ask("hi") == "Hi."
     assert await b.ask("hi") == "Hi."
     assert len(bodies) == 3  # one refusal, then never sent again
@@ -247,3 +262,19 @@ def test_piper_is_a_normal_dependency_and_install_script_is_fixed():
     sh = root.joinpath("install/install.sh").read_text()
     assert "grep -q libportaudio" not in sh  # pipefail made a found library look missing
     assert 'if [ ! -x "$venv/bin/python" ]' in sh and "uninstall --quiet --yes rose-assistant" in sh
+
+
+async def test_a_model_that_refuses_our_settings_is_asked_again_with_its_defaults():
+    bodies = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        bodies.append(body)
+        if "generationConfig" in body:
+            return httpx.Response(400, json={"error": {"message": "Request contains an invalid argument."}})
+        return ok("Hi Aryan.")
+
+    b = brain(handler, DEFAULT_MODEL)
+    assert await b.ask("hi") == "Hi Aryan."
+    assert await b.ask("hi") == "Hi Aryan."
+    assert len(bodies) == 3 and "generationConfig" not in bodies[-1]
