@@ -4,7 +4,7 @@ A small voice assistant for your laptop. Say "Rose", ask something, and she answ
 
 - Hears you with Whisper running on your own computer (no audio leaves the laptop).
 - Thinks with Google Gemini, using your own key.
-- Speaks with Piper or espeak-ng.
+- Speaks with a natural Piper voice that also runs on your laptop (espeak-ng is the backup).
 - Shows a small window with what she heard and what she said. You can type there too.
 
 ## Install
@@ -28,7 +28,8 @@ You can also set `GEMINI_API_KEY` in your environment instead.
 
 ## First run
 
-    rose check      # everything should say ok
+    rose voice      # downloads her natural voice once (about 60 MB), then says hello
+    rose check      # everything should say ok (asks Gemini one tiny question)
     rose mic-test   # speak for 5 seconds: shows your mic level and what Whisper heard
     rose            # start Rose
 
@@ -36,7 +37,8 @@ Say "Rose, what time is it?". After she answers you have 8 seconds to ask a foll
 without saying her name. Say "thanks" or "stop" to end early.
 
 Other commands: `rose chat` (type in the terminal), `rose ask "question"`, `rose devices`
-(list microphones), `rose --no-window`, `rose --no-voice`.
+(list microphones), `rose models` (Gemini models your key can use), `rose voice --list`,
+`rose say "text"`, `rose --no-window`, `rose --no-voice`.
 
 ## Settings
 
@@ -47,8 +49,10 @@ Other commands: `rose chat` (type in the terminal), `rose ask "question"`, `rose
     mic_sensitivity = 1.0    # raise to 1.5 or 2 if Rose misses quiet speech
     stt_model = "base.en"    # "small.en" is more accurate, slower
     stt_device = "cpu"       # "cuda" if you have CUDA and cuBLAS installed
-    gemini_model = "gemini-2.5-flash"
-    piper_voice = ""         # path to a Piper .onnx voice, for a nicer voice
+    gemini_model = "gemini-3.5-flash-lite"  # if Google refuses it, Rose switches to one that works
+    voice = "en_US-lessac-medium"  # see `rose voice --list`
+    speech_rate = 1.0        # 1.1 speaks a little faster
+    piper_voice = ""         # or the path to any Piper .onnx voice file
     follow_up_seconds = 8.0
 
 ## If something doesn't work
@@ -59,7 +63,9 @@ Other commands: `rose chat` (type in the terminal), `rose ask "question"`, `rose
 - **She hears you but doesn't answer:** the window shows "Heard ... (not for Rose)" when
   the wake word wasn't caught. Start with "Rose," or "Hey Rose,".
 - **Key errors:** run `rose key` again.
-- **No voice:** install `espeak-ng`, or set `piper_voice`.
+- **Robotic voice:** run `rose voice`. Until her natural voice is downloaded she uses espeak-ng.
+- **"Model isn't available":** Google retires models now and then. Rose switches to a working
+  one by herself; `rose models` lists what your key can use.
 - The log is at `~/.local/share/rose/rose.log`.
 
 ## What she can do

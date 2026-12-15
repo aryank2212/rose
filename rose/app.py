@@ -10,6 +10,7 @@ from logging.handlers import RotatingFileHandler
 from typing import Any
 
 from . import tools as toolmod
+from . import voices
 from .assistant import Rose
 from .audio import Microphone, Segmenter
 from .brain import Gemini
@@ -38,6 +39,28 @@ def setup_logging(secret: str, verbose: bool = False) -> None:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
+async def natural_voice(voice: Voice, settings: dict[str, Any]) -> None:
+    """Get Rose's natural voice ready: load it, or download it once (about 60 MB) the first time."""
+    loop = asyncio.get_running_loop()
+    if voice.natural:
+        await loop.run_in_executor(None, voice.warm_up)
+        return
+    if settings["piper_voice"] or voices.piper() is None:
+        return  # a custom voice file that's missing, or no Piper: keep the fallback voice
+    name = settings["voice"] or voices.DEFAULT_VOICE
+    print(f"Downloading Rose's natural voice ({name}, about 60 MB, once)…", flush=True)
+    try:
+        got, _path = await loop.run_in_executor(None, voices.download, name)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Couldn't download the voice %s (%s). Rose will use %s for now; try `rose voice`.",
+                    name, exc, voice.backend)
+        return
+    voice.settings["voice"] = got
+    if voice.reload() == "piper":
+        await loop.run_in_executor(None, voice.warm_up)
+        log.info("Rose's natural voice is ready.")
+
+
 async def run(settings: dict[str, Any], voice_on: bool = True, ui_on: bool = True) -> None:
     key, _where = find_key()
     setup_logging(key)
@@ -62,7 +85,8 @@ async def run(settings: dict[str, Any], voice_on: bool = True, ui_on: bool = Tru
         events.append(e)
         del events[:-5]
 
-    rose = Rose(settings, brain, stt, Voice(settings["piper_voice"]), emit)
+    voice = Voice.from_settings(settings)
+    rose = Rose(settings, brain, stt, voice, emit)
 
     if ui_on and settings["ui"]:
         from .web import Window
@@ -79,6 +103,8 @@ async def run(settings: dict[str, Any], voice_on: bool = True, ui_on: bool = Tru
 
     mic = None
     workers: list[asyncio.Task[Any]] = []
+    if settings["speak"]:
+        workers.append(loop.create_task(natural_voice(voice, settings)))
     if voice_on:
         print("Loading the speech model (the first time it downloads, about 150 MB)…", flush=True)
         await loop.run_in_executor(None, stt.load)

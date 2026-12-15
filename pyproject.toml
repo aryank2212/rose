@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rose"
-version = "0.4.0"
+version = "0.4.1"
 description = "Rose: a small, fast, English-only voice assistant for your laptop."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,10 +14,10 @@ dependencies = [
     "faster-whisper>=1.0",
     "httpx>=0.27",
     "aiohttp>=3.9",
+    "piper-tts>=1.3",   # Rose's natural voice, run on the laptop
 ]
 
 [project.optional-dependencies]
-piper = ["piper-tts>=1.2"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23"]
 
 [project.scripts]

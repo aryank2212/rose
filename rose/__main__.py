@@ -1,4 +1,4 @@
-"""rose run | chat | ask | key | check | mic-test | devices"""
+"""rose run | chat | ask | key | check | models | voice | say | mic-test | devices"""
 
 from __future__ import annotations
 
@@ -59,6 +59,84 @@ async def _chat(question: str | None) -> None:
                 print(f"rose> {exc}")
     finally:
         await brain.close()
+
+
+async def _models() -> None:
+    from .brain import Gemini, best_model
+
+    s = load_settings()
+    brain = Gemini(need_key(), s["gemini_model"])
+    try:
+        names = sorted(n.removeprefix("models/") for n in await brain.list_models())
+    finally:
+        await brain.close()
+    if not names:
+        print("Couldn't get the model list from Google. Check the internet connection and `rose key`.")
+        return
+    pick = best_model(names)
+    for n in names:
+        mark = "*" if n == s["gemini_model"] else ("+" if n == pick else " ")
+        print(f"{mark} {n}")
+    print(f"* = your setting ({s['gemini_model']})" + ("" if s["gemini_model"] in names else ", NOT available to your key"))
+    print(f"+ = what Rose would switch to: {pick}" if pick and pick != s["gemini_model"] else "")
+    print(f"To choose one, set gemini_model = \"...\" in {settings_file()}")
+
+
+async def _model_check() -> tuple[bool, str]:
+    """Ask Gemini one tiny question with the configured model. Returns (worked, what happened)."""
+    from .brain import BrainError, Gemini
+
+    s = load_settings()
+    key, _ = find_key()
+    brain = Gemini(key, s["gemini_model"])
+    try:
+        await brain.ask("Reply with the single word: ok")
+    except BrainError as exc:
+        return False, str(exc)
+    finally:
+        await brain.close()
+    if brain.switched_from:
+        return True, (f"{brain.switched_from} isn't available to your key, so Rose uses {brain.model}. "
+                      f"Set gemini_model = \"{brain.model}\" in rose.toml to make that stick.")
+    return True, f"{brain.model} answered"
+
+
+def cmd_voice(a: argparse.Namespace) -> None:
+    from . import voices
+
+    s = load_settings()
+    if a.list:
+        for name, what in voices.VOICES.items():
+            have = "downloaded" if voices.voice_file(name).exists() else ""
+            mark = "*" if name == s["voice"] else " "
+            print(f"{mark} {name:<26} {what}  {have}")
+        print("Choose one with:  rose voice <name>")
+        return
+    name = a.name or s["voice"] or voices.DEFAULT_VOICE
+    if voices.piper() is None:
+        print("Piper isn't installed in Rose's environment. Run install/install.sh again.")
+        sys.exit(1)
+    print(f"Getting the {name} voice (about 60 MB the first time; it then works offline)…", flush=True)
+    try:
+        name, path = voices.download(name)
+    except Exception as exc:  # noqa: BLE001
+        print(f"Couldn't get that voice: {exc}")
+        sys.exit(1)
+    if name != s["voice"]:
+        voices.set_voice_setting(name, settings_file())
+        print(f"Set voice = \"{name}\" in {settings_file()}")
+    if s["piper_voice"]:
+        print("Note: piper_voice is set in rose.toml and takes priority. Clear it to use this voice.")
+    print(f"Ready: {path}")
+    asyncio.run(_say(f"Hi{', ' + s['owner_name'] if s['owner_name'] else ''}. I'm Rose. This is my new voice."))
+
+
+async def _say(text: str) -> None:
+    from .tts import Voice
+
+    v = Voice.from_settings(load_settings())
+    print(f"Speaking with {v.describe()}")
+    await v.say(text)
 
 
 def cmd_devices(_a: argparse.Namespace) -> None:
@@ -146,9 +224,18 @@ def cmd_check(_a: argparse.Namespace) -> None:
         line(False, "microphone", str(exc).splitlines()[0][:100])
     from .tts import Voice
 
-    v = Voice(load_settings()["piper_voice"])
-    line(v.backend != "none", "voice", v.backend if v.backend != "none" else "install espeak-ng")
-    line(bool(shutil.which("playerctl")), "playerctl (music control)", "" if shutil.which("playerctl") else "optional")
+    v = Voice.from_settings(load_settings())
+    line(v.backend != "none", "voice", v.describe() if v.backend != "none" else "none yet, run `rose voice`")
+    if v.natural:
+        try:
+            v.warm_up()
+            line(v.natural, "voice loads", "" if v.natural else "the voice file is damaged; run `rose voice`")
+        except Exception as exc:  # noqa: BLE001
+            line(False, "voice loads", str(exc)[:100])
+    if key:
+        good, what = asyncio.run(_model_check())
+        line(good, "Gemini model", what)
+    line(True, "playerctl (music control)", "found" if shutil.which("playerctl") else "not installed (optional)")
     print(f"  Settings: {settings_file()}  Log: {data_dir() / 'rose.log'}")
     sys.exit(0 if ok else 1)
 
@@ -164,7 +251,13 @@ def main(argv: list[str] | None = None) -> None:
     q = sub.add_parser("ask", help="ask one question and print the answer")
     q.add_argument("question", nargs="+")
     sub.add_parser("key", help=f"save your {KEY_NAME} on this laptop (hidden input)")
-    sub.add_parser("check", help="check that everything Rose needs is there")
+    sub.add_parser("check", help="check that everything Rose needs is there (asks Gemini one tiny question)")
+    sub.add_parser("models", help="list the Gemini models your key can use")
+    v = sub.add_parser("voice", help="download and switch to a natural voice (runs on this laptop)")
+    v.add_argument("name", nargs="?", help="a voice from `rose voice --list`")
+    v.add_argument("--list", action="store_true", help="show the voices")
+    sy = sub.add_parser("say", help="say something out loud, to test the voice")
+    sy.add_argument("text", nargs="+")
     m = sub.add_parser("mic-test", help="record a few seconds and show what Whisper hears")
     m.add_argument("--seconds", type=float, default=5.0)
     sub.add_parser("devices", help="list microphones")
@@ -187,6 +280,12 @@ def main(argv: list[str] | None = None) -> None:
         cmd_key(a)
     elif a.cmd == "check":
         cmd_check(a)
+    elif a.cmd == "models":
+        asyncio.run(_models())
+    elif a.cmd == "voice":
+        cmd_voice(a)
+    elif a.cmd == "say":
+        asyncio.run(_say(" ".join(a.text)))
     elif a.cmd == "mic-test":
         cmd_mic_test(a)
     elif a.cmd == "devices":
