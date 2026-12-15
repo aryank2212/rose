@@ -3,7 +3,7 @@
 
 Reading is free. Every change (add, move, cancel) is shown to you first and
 waits for your Allow, because it can invite or notify other people.
-Sign in once with ``rose google-login``.
+Sign in once with ``python kit_cli.py google-login``.
 """
 
 from __future__ import annotations

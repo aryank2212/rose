@@ -6,7 +6,7 @@
 - **Its own folders:** `~/.config/rose/kit` and `~/.local/share/rose/kit`. The kit never reads Rose's `.env` or the Gemini key; it thinks with Rose's Gemini client. `ROSE_KIT=0` in `.env` turns it off.
 - **Packages:** httpx, aiohttp, psutil and python-chess join `requirements.txt`. Heavier optional ones are in `requirements-kit.txt`; `./install.sh` offers them (default no) and installs them one by one. A feature whose package is missing says so instead of crashing.
 - **Doctor:** `./run.sh --doctor` shows the kit's folders, loaded and failed skills, and which optional extras and programs are missing. It prints no secrets.
-- **Google sign-in for the kit's calendar and mail:** `assistant/.venv/bin/python assistant/kit_install.py google-login`.
+- **Google sign-in for the kit's calendar and mail:** `assistant/.venv/bin/python assistant/kit_cli.py google-login`.
 - **Tests:** `tests/run_all.sh` also runs the kit's pytest suite.
 - **Windows:** the kit's paths and platform checks work on Windows, but Rose herself still runs on Linux only. The README's Windows section says what works where.
 

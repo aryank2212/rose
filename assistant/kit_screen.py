@@ -311,6 +311,17 @@ class Screen:
         boot.announce = self.boot_announce
         boot.roll_call = roll_call
 
+    def _voice_ok(self) -> bool:
+        """Rose's real voice state, as the kit's voice features see it (mic, speaker, not muted, a brain), and her
+        brain's link being up."""
+        try:
+            from kit_voice import voice_on  # kit_voice
+            if not voice_on(self.a):
+                return False
+        except Exception:  # noqa: BLE001
+            pass
+        return bool(getattr(self.a, "connected", False)) or not hasattr(self.a, "connected")
+
     async def roll_call(self, boot=None) -> str:  # noqa: ANN001
         """The roll call with the true state: Rose's voice, kit skills that failed, the homelab, Rose's reminders
         for today and the next mission."""
@@ -336,7 +347,7 @@ class Screen:
             owner = ""
         return build_roll_call(
             owner=owner or self.user_name(),
-            voice_ok=bool(getattr(self.a, "connected", False)),
+            voice_ok=self._voice_ok(),
             failed=len(failed),
             homelab=homelab,
             host=_setting(self.ctx, "homelab", "host", "") if self.ctx else "",

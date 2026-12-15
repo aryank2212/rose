@@ -156,7 +156,7 @@ def google_login() -> int:
 
 
 if __name__ == "__main__":
-    # assistant/.venv/bin/python assistant/kit_install.py google-login | check
+    # assistant/.venv/bin/python assistant/kit_cli.py google-login | check
     cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
     try:
         import config  # noqa: F401 - loads assistant/.env (ROSE_KIT) the way Rose does; prints nothing

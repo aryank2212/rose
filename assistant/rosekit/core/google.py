@@ -1,6 +1,6 @@
 """Google sign-in for Calendar and Gmail.
 
-``rose google-login`` opens Google's sign-in page in your browser, catches the
+``python kit_cli.py google-login`` opens Google's sign-in page in your browser, catches the
 answer on a short-lived page at 127.0.0.1 (never reachable from outside your
 computer) and keeps only the refresh token in secrets.env. You make the OAuth
 client yourself in Google Cloud ("Desktop app" type) and put its ID and
@@ -130,7 +130,7 @@ class Google:
 
     async def token(self) -> str:
         if not self.ready():
-            raise GoogleNotSetUp("Google isn't set up. Run: rose google-login")
+            raise GoogleNotSetUp("Google isn't set up. Run: python kit_cli.py google-login in Rose's assistant folder")
         if self._token and time.time() < self._expires - 60:
             return self._token
         s = self.settings
@@ -139,7 +139,7 @@ class Google:
                 "client_id": s.secret("GOOGLE_CLIENT_ID"), "client_secret": s.secret("GOOGLE_CLIENT_SECRET"),
                 "refresh_token": s.secret("GOOGLE_REFRESH_TOKEN"), "grant_type": "refresh_token"})
         if r.status_code >= 300:
-            raise GoogleNotSetUp("Google refused the saved sign-in. Run: rose google-login")
+            raise GoogleNotSetUp("Google refused the saved sign-in. Run: python kit_cli.py google-login in Rose's assistant folder")
         data = r.json()
         self._token = data["access_token"]
         self._expires = time.time() + float(data.get("expires_in", 3600))

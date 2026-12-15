@@ -89,7 +89,7 @@ and Rose Notch, so they work as far as that voice does: talking over her, "stop"
   the kit has no code that sends mail.
 
 Sign in once (on your PC; the tokens stay in the kit's `secrets.env`):
-`assistant/.venv/bin/python assistant/kit_install.py google-login`
+`assistant/.venv/bin/python assistant/kit_cli.py google-login`
 
 ### Coding and study
 - Pair programming: "why is this failing?" runs the tests, explains, and applies a fix only on your yes.
@@ -116,7 +116,7 @@ Sign in once (on your PC; the tokens stay in the kit's `secrets.env`):
 - Welcome back: one line on what happened while you were away.
 - Mission clock: deadline countdowns.
 - Phone HUD: the HUD on your phone on home Wi-Fi (owner-only switch, read-only).
-- Suit sounds: chimes for listening, done, warning and error.
+- Suit sounds: chimes for listening, done, warning and error (off until you turn them on).
 - Personality dial: wit, formality and chattiness, with presets like "Jarvis".
 - Easter eggs: hidden lines and science quotes when you finish something big.
 
@@ -156,7 +156,7 @@ Sign in once (on your PC; the tokens stay in the kit's `secrets.env`):
 ### Desktop and home
 - Window choreography: arrange windows by voice and save layouts.
 - Smart home link: lights, fans and plugs through Home Assistant on anton.
-- Sound sense: notices the doorbell, cooker whistle or an alarm, offline.
+- Sound sense: notices the doorbell, cooker whistle or an alarm, offline (off until you turn it on).
 - Clap wake: a double clap wakes Rose (off until you turn it on).
 - Live captions: English captions over any video or call.
 - Screen OCR: copy text from anything on screen.

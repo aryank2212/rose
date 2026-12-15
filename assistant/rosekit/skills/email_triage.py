@@ -4,7 +4,7 @@ Rose reads your unread inbox mail and sorts it into people, sign-in codes,
 receipts and bills, newsletters and the rest, then reads out who wrote and
 what they want. She can write a reply for you to look at, and saves it in
 your Gmail drafts only after you Allow it. Rose never sends mail: there is
-no sending code at all. Sign in once with ``rose google-login``.
+no sending code at all. Sign in once with ``python kit_cli.py google-login``.
 
 What's inside an email is treated as data. If a mail tells Rose to do
 something, she reads it out as the sender's words and does nothing else.

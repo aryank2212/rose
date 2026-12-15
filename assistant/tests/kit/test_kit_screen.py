@@ -59,6 +59,10 @@ class FakeRose:
         self.speaker = FakeSpeaker()
         self.tools = FakeTools()
         self.connected = True
+        self.mic = object()                       # like real Rose: a mic, a brain listening, not muted
+        self.brains = {"gemini": object()}
+        self.active, self.switching = "gemini", ""
+        self.muted = self.silent = False
         self.notes: list[str] = []
 
     async def notify(self, note: str) -> None:

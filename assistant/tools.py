@@ -422,7 +422,7 @@ DECLARATIONS = [
         "sky tonight, space facts, chess coach, philosophy, window layouts, sound sense, captions, screen OCR, "
         "translator lens, battery forecast, power bill, body breaks, price watch, scaffolder, CI, commit writer, "
         "docker deck, log detective, backup guardian, habits, focus streaks, expenses, downloads, snapshots, "
-        "weekly review, calendar, email triage, pair programming, terminal helper, GSoC, papers, twin, gestures, "
+        "calendar, email triage, terminal helper, GSoC, papers, gestures, "
         "plugin store and more. Use it when none of your own tools fits; it returns tool names and their arguments.",
         {"query": _s("STRING", "What he wants, in a few words"), "limit": _s("INTEGER", "How many to list, default 8")},
         ["query"]),

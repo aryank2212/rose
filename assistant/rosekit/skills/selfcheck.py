@@ -89,7 +89,7 @@ async def run_checks(ctx) -> list[Check]:  # noqa: ANN001
                          "ssh isn't installed, so anton can't be checked"))
     if s.secret("GOOGLE_CLIENT_ID"):
         ok = bool(s.secret("GOOGLE_REFRESH_TOKEN"))
-        out.append(Check("Google", ok, "signed in" if ok else "not signed in yet; run: rose google-login"))
+        out.append(Check("Google", ok, "signed in" if ok else "not signed in yet; run: python kit_cli.py google-login (in Rose's assistant folder)"))
     optional = (("chess", "chess coach"), ("ephem", "sky tonight"), ("pypdf", "reading PDFs"),
                 ("mediapipe", "gestures"), ("cv2", "the webcam"), ("psutil", "laptop health"),
                 ("PIL", "ask about this"), ("send2trash", "safe deleting"), ("lz4", "Firefox tabs in snapshots"))
