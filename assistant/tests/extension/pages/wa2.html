@@ -1,0 +1,16 @@
+<!doctype html><title>(3) WhatsApp</title><meta charset=utf-8>
+<style>body{margin:0;display:flex;height:100vh;font:14px sans-serif}.l{width:320px;border-right:1px solid #ccc}.r{flex:1;display:flex;flex-direction:column}
+[role=listitem]{padding:12px;border-bottom:1px solid #eee;cursor:pointer}.msgs{flex:1;overflow:auto;padding:10px}.c{display:flex;padding:8px}.c [contenteditable]{flex:1;border:1px solid #aaa;min-height:24px;padding:4px}</style>
+<div class=l><div style="padding:8px"><div contenteditable=true aria-label="Search input textbox" id=sb style="border:1px solid #aaa;padding:4px;min-height:22px"></div></div>
+<div aria-label="Chat list" role=grid id=cl></div></div>
+<div class=r><header style="padding:10px;border-bottom:1px solid #ccc"><span dir=auto id=ht></span></header><div class=msgs id=msgs></div>
+<div class=c><div contenteditable=true aria-label="Type a message to someone" id=mb></div><button aria-label="Send" id=send>Send</button></div></div>
+<script>
+const names=["Dana","Mom","Rahul Sharma","FinX Institute Limited (Formerly BSE Institute Limited)"];
+const cl=document.getElementById('cl'),ht=document.getElementById('ht'),msgs=document.getElementById('msgs');let open=null;
+function render(q){cl.innerHTML='';names.filter(n=>!q||n.toLowerCase().includes(q.toLowerCase())).forEach(n=>{const d=document.createElement('div');d.setAttribute('role','listitem');d.innerHTML='<span dir=auto>'+n+'</span>';d.onclick=()=>{open=n;ht.textContent=n;msgs.innerHTML='<div class="message-in"><span class="selectable-text copyable-text">hello from '+n+'</span></div>'};cl.appendChild(d)})}
+render('');document.getElementById('sb').addEventListener('input',e=>render(e.target.innerText.trim()));
+const mb=document.getElementById('mb');
+function doSend(){const t=mb.innerText.trim();if(!t||!open)return;const m=document.createElement('div');m.className='message-out';m.innerHTML='<span class="selectable-text copyable-text"></span>';m.firstChild.textContent=t;msgs.appendChild(m);mb.innerText=''}
+document.getElementById('send').onclick=doSend;mb.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();doSend()}});
+</script>

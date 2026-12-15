@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Drive the running Rose from a hotkey or script: rose-ctl dictate | wake | sleep | say <text> | ask <text> |
+focus <minutes> | status. Hyprland example (~/.config/hypr/bindings.conf):
+    bind = SUPER, D, exec, ~/path/to/rose/scripts/rose-ctl dictate
+    bind = SUPER, C, exec, ~/path/to/rose/scripts/rose-ctl wake"""
+import os
+import socket
+import sys
+from pathlib import Path
+
+sock = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "rose" / "ctl.sock"
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(15)
+try:
+    s.connect(str(sock))
+except OSError:
+    sys.exit("Rose isn't running (no control socket)")
+s.sendall((" ".join(sys.argv[1:]) or "status").encode() + b"\n")
+print(s.recv(65536).decode().strip())

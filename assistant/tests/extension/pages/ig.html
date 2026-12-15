@@ -1,0 +1,16 @@
+<!doctype html><title>Instagram</title><meta charset=utf-8>
+<style>body{margin:0;display:flex;height:100vh;font:14px sans-serif}nav{width:300px;border-right:1px solid #ccc}nav a{display:block;padding:12px;color:#000;text-decoration:none;border-bottom:1px solid #eee}
+[role=main]{flex:1;display:flex;flex-direction:column}.b{padding:6px 10px;margin:4px;border-radius:12px;max-width:50%}.in{align-self:flex-start;background:#eee}.out{align-self:flex-end;background:#cde}
+#msgs{flex:1;display:flex;flex-direction:column;padding:10px}.c{padding:8px}.c [contenteditable]{border:1px solid #aaa;min-height:24px;padding:4px}</style>
+<nav id=list></nav>
+<div role=main><div id=hd style="padding:10px;border-bottom:1px solid #ccc"></div><div id=msgs></div><div class=c><div role=textbox contenteditable=true aria-label="Message" id=mb></div></div></div>
+<script>
+const people=["sam.codes","Alex Morgan","Riya","Old Friend"];const list=document.getElementById('list');let open=null;
+const asButtons=location.search.includes('buttons');
+const note=document.createElement('button');note.textContent='I Wonder Madison Beer sara';if(asButtons)list.appendChild(note);
+people.forEach((p,i)=>{const a=document.createElement(asButtons?'button':'a');if(!asButtons)a.href='/direct/t/'+(100+i)+'/';a.innerHTML='<div dir=auto><span dir=auto>'+p+'</span></div><div dir=auto>'+(asButtons?(p==='Old Friend'?'sent an attachment. · Sun 19:28':'2 new messages · 11m'):'last message')+'</div>';
+ a.onclick=e=>{e.preventDefault();open=p;document.getElementById('hd').innerHTML='<div><div dir=auto>'+p+'</div><div dir=auto>'+p.toLowerCase().replace(/ /g,'_')+'</div></div><button aria-label="Audio Call" style="width:20px;height:20px"></button><button aria-label="Video Call" style="width:20px;height:20px"></button><button aria-label="Conversation information" style="width:20px;height:20px"></button>';history.pushState({},'','/direct/t/'+(100+people.indexOf(p))+'/');
+  document.getElementById('msgs').innerHTML='<div class="b in"><div dir=auto>bro look at this</div></div><div class="b out"><div dir=auto>on it</div></div><div class="b in"><div dir=auto>hello from '+p+'</div></div>'};list.appendChild(a)});
+const mb=document.getElementById('mb');
+mb.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const t=mb.innerText.trim();if(!t||!open)return;const d=document.createElement('div');d.className='b out';d.innerHTML='<div dir=auto></div>';d.firstChild.textContent=t;document.getElementById('msgs').appendChild(d);mb.innerText=''}});
+</script>

@@ -1,16 +1,21 @@
-# Your Gemini key lives in a .env file on your laptop only. Never commit it.
+# Settings and secrets
 .env
-*.env
-.env.*
-!.env.example
+*.env.local
 
+# Python
+.venv/
 __pycache__/
 *.pyc
-.venv/
-venv/
-build/
-dist/
-*.egg-info/
-.pytest_cache/
-rose.toml
+
+# Rose Notch build output
+notch/node_modules/
+notch/target/
+notch/dist/
+
+# Runtime
+assistant/tasks/
 *.log
+nohup.out
+
+# Friend builds (scripts/make_friend_build.sh)
+/dist/

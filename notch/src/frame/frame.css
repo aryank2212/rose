@@ -1,0 +1,15 @@
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+.frame {
+  --tone: #fb923c;
+  position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 450ms ease;
+}
+.frame[data-tone="warn"] { --tone: #f7b32b; opacity: 1; }
+.frame[data-tone="ok"] { --tone: #34d399; opacity: 1; }
+.frame[data-tone="live"] { --tone: #fb923c; opacity: 1; }
+.frame::before {
+  content: ""; position: absolute; inset: 0;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--tone) 85%, transparent), inset 0 0 90px -14px color-mix(in srgb, var(--tone) 55%, transparent);
+  animation: pulse 2.6s ease-in-out infinite;
+}
+@keyframes pulse { 50% { opacity: 0.6; } }
+@media (prefers-reduced-motion: reduce) { .frame::before { animation: none; } }

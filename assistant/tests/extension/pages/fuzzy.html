@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Fuzzy page</title>
+<style>body{font:16px sans-serif;padding:20px} #composer{position:fixed;bottom:12px;left:20px;right:20px;border:1px solid #888;min-height:32px;padding:6px}</style>
+<h1>Fuzzy page</h1>
+<input placeholder="Filter the list">
+<input type="search">
+<p><button onclick="out.textContent='sent it'">Send message</button>
+<button onclick="out.textContent='cafe opened'">Café &amp; Menu ☕</button>
+<a href="#terms" onclick="out.textContent='terms opened';return false">Terms of Service</a></p>
+<p id="out">idle</p>
+<div id="composer" contenteditable="true" role="textbox" aria-label="Say something to Sam"></div>

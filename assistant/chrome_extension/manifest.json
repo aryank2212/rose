@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Rose Hands",
+  "version": "3.10.1",
+  "description": "Lets the Rose voice assistant on this PC control Chrome: tabs, clicks, typing, forms, video, reading pages.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtcsSzoqtgXCq0a/cYUcsxLo31TObxmwtrKI7VWPTdbTt7QZ0581qXLTTBXpoaw8OqUi4Z195Ot60yPOq2Fks+v/G7sRwJsaDtzNKPncQpZiZliy404PmjMaLIZpM+DMBz8bVpCdNfPUH2EQOqaZPR8781yh7snRJTG8hW1A47QeBZ6szbxN8PQjbqVvtMYKllkMHMGvGYFnx9njJLPiS/W5a8fZcIA50IpOft2YC+kWeQDdg6eMGE3nWW0VD1yn5HArB6wJfOCZYDMUWRgOYfEFHGyf3ZxKijt75OXh2Ov0hNzMvr/sy+ABLmfVW8uuLIaXhdFtVDzMWeLc3zFzkMQIDAQAB",
+  "permissions": [
+    "activeTab",
+    "alarms",
+    "bookmarks",
+    "debugger",
+    "downloads",
+    "history",
+    "scripting",
+    "sessions",
+    "storage",
+    "tabGroups",
+    "tabs",
+    "webNavigation",
+    "windows"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["wake.js"], "run_at": "document_idle", "all_frames": false }
+  ],
+  "action": {
+    "default_title": "Rose Hands",
+    "default_popup": "popup.html"
+  },
+  "minimum_chrome_version": "116"
+}
