@@ -1,3 +1,3 @@
-"""Rose: a fast, English-only voice assistant for Linux and Windows."""
+"""Rose: a small, fast, English-only voice assistant for your laptop."""
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"

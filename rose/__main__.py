@@ -1,259 +1,197 @@
-"""Command line: ``rose`` (or ``python -m rose``).
-
-    rose                  start Rose
-    rose --no-voice       start without the microphone (messaging, phone, skills)
-    rose settings         open the settings window (the only place owner switches change)
-    rose check            run the self-check and print what needs fixing
-    rose enroll           record your voice so Rose only obeys you
-    rose pair             show the pairing code for the WhatsApp Web extension
-    rose import-chats F   learn how you write from a WhatsApp .txt export or an Instagram message_1.json
-    rose ask "question"   ask Rose something by typing
-    rose voice            download the English voice now
-    rose enroll --name N  record a guest's voice (a family member or friend) for guest mode
-    rose google-login     sign in to Google once, for Calendar and Gmail
-    rose plugins          list installed shared skills
-"""
+"""rose run | chat | ask | key | check | mic-test | devices"""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import contextlib
-import logging
+import getpass
+import importlib
+import shutil
 import sys
-from collections.abc import Iterator
-from pathlib import Path
+import time
+
+from . import __version__
+from .config import data_dir, load_settings, settings_file
+from .secrets import KEY_NAME, find_key, loose_permissions, save_key
 
 
-def _setup_logging(verbose: bool) -> None:
-    from .core import paths
-
-    paths.ensure_dirs()
-    handlers: list[logging.Handler] = [logging.FileHandler(paths.data_dir() / "rose.log", encoding="utf-8")]
-    if verbose:
-        handlers.append(logging.StreamHandler())
-    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO, handlers=handlers,
-                        format="%(asctime)s %(name)s %(levelname)s %(message)s")
+def need_key() -> str:
+    key, _ = find_key()
+    if not key:
+        print("No Gemini key on this laptop yet. Run:  rose key", file=sys.stderr)
+        sys.exit(2)
+    return key
 
 
-def cmd_run(args: argparse.Namespace) -> int:
-    from .app import run
-
+def cmd_key(_a: argparse.Namespace) -> None:
+    print("Paste your Gemini API key. What you type is hidden and saved only on this laptop.")
+    value = getpass.getpass("Key: ")
     try:
-        asyncio.run(run(voice=not args.no_voice, ui=not args.no_ui))
-    except KeyboardInterrupt:
-        pass
-    return 0
+        path = save_key(value)
+    except ValueError as exc:
+        print(exc)
+        sys.exit(1)
+    print(f"Saved in {path} (only your user can read it).")
 
 
-def cmd_settings(_args: argparse.Namespace) -> int:
-    from .ui.settings_window import main
+async def _chat(question: str | None) -> None:
+    from . import tools
+    from .brain import BrainError, Gemini
 
-    return main()
-
-
-@contextlib.contextmanager
-def _no_send_later() -> Iterator[None]:
-    """Set up messaging without the send-later scheduler.
-
-    One-shot commands (check) may run while Rose itself is running; a second
-    scheduler would send due messages twice.
-    """
-    from .messaging.hub import MessagingHub
-
-    original = MessagingHub.start
-    MessagingHub.start = lambda self: None  # type: ignore[method-assign]
+    s = load_settings()
+    brain = Gemini(need_key(), s["gemini_model"], s["owner_name"], s["think"], tools.build())
     try:
-        yield
+        if question is not None:
+            print(await brain.ask(question))
+            return
+        print("Type to Rose. Empty line or Ctrl+D to quit.")
+        while True:
+            try:
+                line = await asyncio.get_running_loop().run_in_executor(None, input, "you> ")
+            except EOFError:
+                break
+            if not line.strip():
+                break
+            t = time.perf_counter()
+            try:
+                print(f"rose> {await brain.ask(line)}  ({time.perf_counter() - t:.1f}s)")
+            except BrainError as exc:
+                print(f"rose> {exc}")
     finally:
-        MessagingHub.start = original  # type: ignore[method-assign]
+        await brain.close()
 
 
-def cmd_check(_args: argparse.Namespace) -> int:
-    from .app import Rose
-    from .core.settings import Settings
-    from .skills.selfcheck import run_checks
-
-    async def go() -> int:
-        rose = Rose(Settings.load())
-        rose._desktop()  # noqa: SLF001
-        with _no_send_later():
-            await rose._messaging()  # noqa: SLF001
-        await rose.skills.load_builtin()
-        checks = await run_checks(rose.ctx)
-        for c in checks:
-            print(f"{'OK  ' if c.ok else 'FIX '} {c.name}: {c.detail}")
-        await rose.stop()
-        return 0 if all(c.ok for c in checks) else 1
-
-    return asyncio.run(go())
-
-
-def cmd_enroll(args: argparse.Namespace) -> int:
-    import numpy as np
+def cmd_devices(_a: argparse.Namespace) -> None:
     import sounddevice as sd
 
-    from .voice.speaker import VoiceID
-
-    lines = [
-        "Rose, what's the weather like today?",
-        "Open Firefox and play some music.",
-        "Read me my new messages, please.",
-    ]
-    clips = []
-    for i, line in enumerate(lines, 1):
-        input(f"\n{i}/3  Press Enter, then read aloud: \"{line}\"")
-        audio = sd.rec(int(5 * 16000), samplerate=16000, channels=1, dtype="float32")
-        sd.wait()
-        clips.append(np.asarray(audio[:, 0]))
-        print("   Got it.")
-    name = (getattr(args, "name", "") or "").strip()
-    VoiceID().enroll(clips, name=name)
-    if name:
-        print(f"\nDone. Rose knows {name}'s voice now. Turn on guest mode to let them ask her things.")
-    else:
-        print("\nDone. Rose will now only obey your voice. Run this again any time to redo it.")
-    return 0
+    default_in = sd.default.device[0]
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_input_channels"] > 0:
+            mark = "*" if i == default_in else " "
+            print(f"{mark} {i:>2}  {d['name']}  ({int(d['default_samplerate'])} Hz)")
+    print("* = default. Put the number or part of the name in mic_device in", settings_file())
 
 
-def cmd_google_login(_args: argparse.Namespace) -> int:
-    from .core.google import login, save_secret
-    from .core.settings import Settings
+def cmd_mic_test(a: argparse.Namespace) -> None:
+    """Record a few seconds, show the level live, then transcribe. Proves the mic and Whisper work."""
+    import numpy as np
 
-    s = Settings.load()
-    cid, csec = s.secret("GOOGLE_CLIENT_ID"), s.secret("GOOGLE_CLIENT_SECRET")
-    if not cid or not csec:
-        print("First make an OAuth client in Google Cloud (type: Desktop app), turn on the Calendar and "
-              "Gmail APIs, and put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in secrets.env.")
-        return 1
-    save_secret("GOOGLE_REFRESH_TOKEN", login(cid, csec))
-    print("Signed in. Rose can read your calendar and mail now; every change still asks you first.")
-    return 0
+    from .audio import Microphone, Segmenter, rms
+    from .stt import Whisper
+
+    s = load_settings()
+    stt = Whisper(s["stt_model"], s["stt_device"], s["wake_word"])
+    print("Loading the speech model…", flush=True)
+    t = time.perf_counter()
+    stt.load()
+    print(f"Ready in {time.perf_counter() - t:.1f}s on the {stt.device.upper()}. Speak now for {a.seconds} seconds.")
+    frames: list[np.ndarray] = []
+    seg = Segmenter(s["mic_sensitivity"])
+
+    async def record() -> str:
+        loop = asyncio.get_running_loop()
+
+        def on_frame(f: np.ndarray) -> None:
+            frames.append(f)
+            seg.feed(f)
+            bar = "#" * int(min(1.0, rms(f) * 20) * 40)
+            print(f"\r  level |{bar:<40}| {'speech' if seg.active else '      '}", end="", flush=True)
+
+        mic = Microphone(s["mic_device"], on_frame)
+        name = mic.start(loop)
+        print(f"Mic: {name}")
+        await asyncio.sleep(a.seconds)
+        mic.stop()
+        print()
+        return name
+
+    asyncio.run(record())
+    audio = np.concatenate(frames) if frames else np.zeros(0, dtype=np.float32)
+    peak = float(np.abs(audio).max()) if audio.size else 0.0
+    print(f"Recorded {audio.size / 16000:.1f}s, peak level {peak:.2f}.")
+    if peak < 0.01:
+        print("That's nearly silent: the mic may be muted or the wrong one. Try `rose devices`.")
+    text = stt._run(audio)
+    print(f"Whisper heard: “{text}”  ({stt.last_seconds:.1f}s)" if text else "Whisper heard no words.")
 
 
-def cmd_plugins(_args: argparse.Namespace) -> int:
-    from .core.paths import skills_dir
+def cmd_check(_a: argparse.Namespace) -> None:
+    ok = True
 
-    folder = skills_dir() / "plugins"
-    files = sorted(folder.glob("*.py")) if folder.is_dir() else []
-    if not files:
-        print("No shared skills installed. Ask Rose to browse plugins.")
-    for f in files:
-        print(f"  {f.stem}")
-    return 0
+    def line(good: bool, what: str, note: str = "") -> None:
+        nonlocal ok
+        ok = ok and good
+        print(f"  {'ok ' if good else 'NO '} {what}{(': ' + note) if note else ''}")
 
+    print(f"Rose {__version__}")
+    line(sys.version_info >= (3, 11), "Python", sys.version.split()[0])
+    for mod in ("numpy", "sounddevice", "faster_whisper", "httpx", "aiohttp"):
+        try:
+            importlib.import_module(mod)
+            line(True, mod)
+        except Exception as exc:  # noqa: BLE001
+            line(False, mod, str(exc).splitlines()[0][:100])
+    key, where = find_key()
+    line(bool(key), "Gemini key", f"found ({where})" if key else "missing, run `rose key`")
+    from pathlib import Path
 
-def cmd_pair(_args: argparse.Namespace) -> int:
-    from .core.settings import Settings
-    from .messaging.bridge import pairing_code
-
-    port = Settings.load().get("messaging", "bridge_port")
-    print(f"Pairing code: {pairing_code()}")
-    print(f"In the Rose extension's options, enter port {port} and this code.")
-    return 0
-
-
-def cmd_import(args: argparse.Namespace) -> int:
-    from .core.context import Context
-    from .core.settings import Settings
-    from .messaging.hub import MessagingHub
-    from .messaging.store import Store
-    from .messaging.style import parse_instagram_export, parse_whatsapp_export
-
-    path = Path(args.file).expanduser()
-    if not path.exists():
-        print(f"I can't find {path}.")
-        return 1
-    settings = Settings.load()
-    me = args.me or settings.get("owner", "name")
-    is_json = path.suffix.lower() == ".json"
-    chats = parse_instagram_export(path, me) if is_json else parse_whatsapp_export(path, me)
-    app = "instagram" if is_json else "whatsapp"
-
-    # Only the local store is needed: no server, no GOWA, and no send-later
-    # scheduler (Rose may be running and would send due messages twice).
-    store = Store()
-    hub = MessagingHub(Context(settings=settings), store)
+    if key and where not in ("environment",) and loose_permissions(Path(where)):
+        line(False, "key file permissions", f"others can read it; run chmod 600 {where}")
     try:
-        for person, rows in chats.items():
-            mine = sum(1 for d, _ in rows if d == "out")
-            if mine == 0:
-                print(f"{person}: none of the messages are from '{me}'. Use --me with your name as the export shows it.")
-                continue
-            p = hub.learn_from_rows(app, person, rows)
-            lang = "Hinglish" if p.language == "hinglish" else "English"
-            print(f"{person}: learned from {mine} of your messages. You usually write {lang} to them.")
-    finally:
-        store.close()
-    return 0
+        import sounddevice as sd
+
+        dev = sd.query_devices(kind="input")
+        line(True, "microphone", dev["name"])
+    except Exception as exc:  # noqa: BLE001
+        line(False, "microphone", str(exc).splitlines()[0][:100])
+    from .tts import Voice
+
+    v = Voice(load_settings()["piper_voice"])
+    line(v.backend != "none", "voice", v.backend if v.backend != "none" else "install espeak-ng")
+    line(bool(shutil.which("playerctl")), "playerctl (music control)", "" if shutil.which("playerctl") else "optional")
+    print(f"  Settings: {settings_file()}  Log: {data_dir() / 'rose.log'}")
+    sys.exit(0 if ok else 1)
 
 
-def cmd_ask(args: argparse.Namespace) -> int:
-    from .app import Rose
-    from .core.settings import Settings
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="rose", description="Rose, your voice assistant.")
+    p.add_argument("--version", action="version", version=f"rose {__version__}")
+    sub = p.add_subparsers(dest="cmd")
+    r = sub.add_parser("run", help="start Rose (voice + window)")
+    r.add_argument("--no-voice", action="store_true", help="no microphone, typing only")
+    r.add_argument("--no-window", action="store_true", help="no window")
+    sub.add_parser("chat", help="type to Rose in the terminal")
+    q = sub.add_parser("ask", help="ask one question and print the answer")
+    q.add_argument("question", nargs="+")
+    sub.add_parser("key", help=f"save your {KEY_NAME} on this laptop (hidden input)")
+    sub.add_parser("check", help="check that everything Rose needs is there")
+    m = sub.add_parser("mic-test", help="record a few seconds and show what Whisper hears")
+    m.add_argument("--seconds", type=float, default=5.0)
+    sub.add_parser("devices", help="list microphones")
+    a = p.parse_args(argv)
 
-    async def go() -> None:
-        rose = Rose(Settings.load())
-        rose._desktop()  # noqa: SLF001
-        await rose.skills.load_builtin()
-        rose.ctx.set_screen(lambda kind, text: print(f"[{kind}] {text}") if kind in ("draft", "space") else None)
+    if a.cmd in (None, "run"):
+        need_key()
+        from .app import run
 
-        async def ask_in_terminal(action) -> bool:  # noqa: ANN001
-            answer = await asyncio.to_thread(input, f"Allow this? {action.summary} [y/N] ")
-            return answer.strip().lower() in ("y", "yes")
-
-        rose.ctx.guard.add_approver(ask_in_terminal)
-        print(await rose.ask_text(" ".join(args.question)))
-        await rose.stop()
-
-    asyncio.run(go())
-    return 0
-
-
-def cmd_voice(_args: argparse.Namespace) -> int:
-    from .core.settings import Settings
-    from .voice.tts import download_voice
-
-    name = Settings.load().get("voice", "tts_voice")
-    print(f"Downloaded to {download_voice(name)}")
-    return 0
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="rose", description="Rose, your voice assistant.")
-    parser.add_argument("-v", "--verbose", action="store_true", help="print the log to the terminal")
-    parser.add_argument("--no-voice", action="store_true", help="start without microphone and speaker")
-    parser.add_argument("--no-ui", action="store_true", help="start without the notch")
-    sub = parser.add_subparsers(dest="cmd")
-    sub.add_parser("run", help="start Rose (the default)")
-    sub.add_parser("settings", help="open the settings window")
-    sub.add_parser("check", help="run the self-check")
-    enr = sub.add_parser("enroll", help="record your voice (or a guest's with --name)")
-    enr.add_argument("--name", default="", help="a guest's name, for guest mode")
-    sub.add_parser("google-login", help="sign in to Google for Calendar and Gmail")
-    sub.add_parser("plugins", help="list installed shared skills")
-    sub.add_parser("pair", help="show the WhatsApp Web extension pairing code")
-    imp = sub.add_parser("import-chats", help="learn your writing style from an exported chat")
-    imp.add_argument("file")
-    imp.add_argument("--me", help="your name exactly as the export shows it")
-    ask = sub.add_parser("ask", help="ask Rose by typing")
-    ask.add_argument("question", nargs="+")
-    sub.add_parser("voice", help="download the English voice")
-    args = parser.parse_args(argv)
-    _setup_logging(args.verbose)
-    handlers = {
-        None: cmd_run, "run": cmd_run, "settings": cmd_settings, "check": cmd_check, "enroll": cmd_enroll,
-        "pair": cmd_pair, "import-chats": cmd_import, "ask": cmd_ask, "voice": cmd_voice,
-        "google-login": cmd_google_login, "plugins": cmd_plugins,
-    }
-    try:
-        return handlers[args.cmd](args)
-    except Exception as exc:  # noqa: BLE001 - a plain message beats a traceback
-        if args.verbose:
-            raise
-        print(f"Rose: {exc}")
-        return 1
+        s = load_settings()
+        try:
+            asyncio.run(run(s, voice_on=not getattr(a, "no_voice", False), ui_on=not getattr(a, "no_window", False)))
+        except KeyboardInterrupt:
+            pass
+    elif a.cmd == "chat":
+        asyncio.run(_chat(None))
+    elif a.cmd == "ask":
+        asyncio.run(_chat(" ".join(a.question)))
+    elif a.cmd == "key":
+        cmd_key(a)
+    elif a.cmd == "check":
+        cmd_check(a)
+    elif a.cmd == "mic-test":
+        cmd_mic_test(a)
+    elif a.cmd == "devices":
+        cmd_devices(a)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

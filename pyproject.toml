@@ -3,36 +3,21 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "rose-assistant"
-version = "0.3.2"
-description = "Rose: a fast, English-only voice assistant for Linux and Windows"
+name = "rose"
+version = "0.4.0"
+description = "Rose: a small, fast, English-only voice assistant for your laptop."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
-    "httpx>=0.27",
-    "aiohttp>=3.9",
     "sounddevice>=0.4.6",
     "faster-whisper>=1.0",
-    "piper-tts>=1.2",
-    "google-genai>=1.0",
-    "pillow>=10",
+    "httpx>=0.27",
+    "aiohttp>=3.9",
 ]
 
 [project.optional-dependencies]
-voiceid = ["resemblyzer>=0.1.4"]
-chess = ["chess>=1.10"]
-sky = ["ephem>=4.1"]
-papers = ["pypdf>=4.0"]
-camera = ["opencv-python>=4.8", "mediapipe>=0.10"]
-health = ["psutil>=5.9"]
-screen = ["Pillow>=10.0"]
-files = ["send2trash>=1.8", "lz4>=4.0"]
-calls = ["soundcard>=0.4; sys_platform == 'win32'"]
-all = ["resemblyzer>=0.1.4", "chess>=1.10", "ephem>=4.1", "pypdf>=4.0", "opencv-python>=4.8", "mediapipe>=0.10",
-       "psutil>=5.9", "Pillow>=10.0", "send2trash>=1.8", "lz4>=4.0", "soundcard>=0.4; sys_platform == 'win32'"]
-iron = ["psutil>=5.9", "ephem>=4.1", "matplotlib>=3.8", "python-pptx>=0.6", "pytesseract>=0.3",
-        "opencv-python>=4.8", "pypdf>=4.0", "soundcard>=0.4; sys_platform == 'win32'"]
+piper = ["piper-tts>=1.2"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23"]
 
 [project.scripts]
@@ -40,6 +25,9 @@ rose = "rose.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["rose*"]
+
+[tool.setuptools.package-data]
+rose = ["web/*.html"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

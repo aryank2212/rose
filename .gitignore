@@ -1,3 +1,9 @@
+# Your Gemini key lives in a .env file on your laptop only. Never commit it.
+.env
+*.env
+.env.*
+!.env.example
+
 __pycache__/
 *.pyc
 .venv/
@@ -6,12 +12,5 @@ build/
 dist/
 *.egg-info/
 .pytest_cache/
-# Never commit keys or personal data
-secrets.env
-*.env
-!secrets.env.example
-settings.toml
-*.sqlite3
-voiceprint.npy
-bridge_code
-.rose-agent.log
+rose.toml
+*.log

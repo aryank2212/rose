@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rose</title>
+<style>
+  :root {
+    --bg: #0b0b10; --panel: #14141c; --line: #23232f; --text: #ececf1; --muted: #8b8b9a;
+    --rose: #ff4f7b; --rose-soft: rgba(255,79,123,.16); --blue: #6ea8ff; --think: #b48cff; --ok: #4fd18b;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: radial-gradient(120% 80% at 50% 0%, #17121c 0%, var(--bg) 60%);
+    color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  header { display: flex; flex-direction: column; align-items: center; padding: 28px 20px 10px; gap: 14px; }
+  .orb-wrap { position: relative; width: 132px; height: 132px; display: grid; place-items: center; }
+  .ring {
+    position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--rose-soft);
+    transform: scale(calc(.78 + var(--lvl, 0) * .35)); transition: transform .08s linear, border-color .3s;
+  }
+  .orb {
+    width: 84px; height: 84px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ff9bb5, var(--rose) 45%, #a3123f 100%);
+    box-shadow: 0 0 40px rgba(255,79,123,.35); transition: filter .3s, box-shadow .3s;
+  }
+  body[data-state="asleep"] .orb { filter: saturate(.25) brightness(.55); box-shadow: none; animation: breathe 4s ease-in-out infinite; }
+  body[data-state="listening"] .orb { animation: pulse 1.2s ease-in-out infinite; }
+  body[data-state="listening"] .ring { border-color: rgba(255,79,123,.55); }
+  body[data-state="thinking"] .orb { background: radial-gradient(circle at 35% 30%, #e0ccff, var(--think) 50%, #5b2ea6); animation: spin 1.1s linear infinite; }
+  body[data-state="speaking"] .orb { animation: talk .35s ease-in-out infinite alternate; }
+  body[data-state="muted"] .orb { filter: grayscale(1) brightness(.4); }
+  body[data-state="starting"] .orb { filter: brightness(.5); animation: breathe 1.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { transform: scale(.94); } }
+  @keyframes pulse { 50% { transform: scale(1.06); box-shadow: 0 0 60px rgba(255,79,123,.5); } }
+  @keyframes spin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+  @keyframes talk { from { transform: scale(.97); } to { transform: scale(1.08); } }
+  .status { font-size: 13px; color: var(--muted); letter-spacing: .02em; min-height: 18px; text-align: center; }
+  .status b { color: var(--text); font-weight: 600; }
+  main { flex: 1; overflow-y: auto; padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 8px; scroll-behavior: smooth; }
+  .msg { max-width: 86%; padding: 9px 13px; border-radius: 16px; word-wrap: break-word; animation: in .18s ease-out; }
+  @keyframes in { from { opacity: 0; transform: translateY(4px); } }
+  .you { align-self: flex-end; background: #1d2b47; border-bottom-right-radius: 5px; }
+  .rose { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
+  .heard { align-self: center; color: var(--muted); font-size: 12.5px; padding: 2px 8px; }
+  .error { align-self: center; color: #ffb4b4; background: rgba(255,80,80,.08); border: 1px solid rgba(255,80,80,.25); font-size: 13px; }
+  .meta { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .empty { margin: auto; text-align: center; color: var(--muted); font-size: 14px; max-width: 280px; }
+  .empty kbd { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; color: var(--text); font: inherit; }
+  footer { padding: 10px 12px 14px; border-top: 1px solid var(--line); background: rgba(11,11,16,.85); display: flex; gap: 8px; }
+  input {
+    flex: 1; background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 12px;
+    padding: 11px 14px; font: inherit; outline: none;
+  }
+  input:focus { border-color: rgba(255,79,123,.6); }
+  button {
+    background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 12px;
+    padding: 0 13px; font: inherit; cursor: pointer;
+  }
+  button:hover { border-color: #3a3a4a; }
+  button.on { background: rgba(255,80,80,.15); border-color: rgba(255,80,80,.45); }
+  .conn { position: fixed; top: 10px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: #555; }
+  .conn.live { background: var(--ok); }
+</style>
+</head>
+<body data-state="starting">
+  <div class="conn" id="conn" title="Connection to Rose"></div>
+  <header>
+    <div class="orb-wrap"><div class="ring" id="ring"></div><div class="orb"></div></div>
+    <div class="status" id="status">Starting…</div>
+  </header>
+  <main id="log">
+    <div class="empty" id="empty">Say <kbd>Rose</kbd> and then your question, like “Rose, what time is it?” Or type below.</div>
+  </main>
+  <footer>
+    <input id="box" placeholder="Type to Rose…" autocomplete="off" autofocus>
+    <button id="mute" title="Mute the microphone">Mute</button>
+  </footer>
+<script>
+  const token = new URLSearchParams(location.search).get("t") || "";
+  const $ = (id) => document.getElementById(id);
+  const log = $("log"), statusEl = $("status"), ring = $("ring");
+  const words = {
+    starting: "Loading speech model…", asleep: "Say <b>Rose</b> to start", listening: "<b>Listening</b>, go ahead",
+    thinking: "Thinking…", speaking: "Speaking", muted: "Microphone muted",
+  };
+  let ws, hearingTimer;
+
+  function add(kind, text, meta) {
+    $("empty")?.remove();
+    const d = document.createElement("div");
+    d.className = "msg " + kind;
+    d.textContent = text;
+    if (meta) { const m = document.createElement("span"); m.className = "meta"; m.textContent = meta; d.appendChild(m); }
+    log.appendChild(d);
+    while (log.children.length > 80) log.firstChild.remove();
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function handle(e) {
+    switch (e.type) {
+      case "history": (e.items || []).forEach(handle); break;
+      case "state":
+        document.body.dataset.state = e.state;
+        statusEl.innerHTML = words[e.state] || e.state;
+        $("mute").classList.toggle("on", !!e.muted);
+        $("mute").textContent = e.muted ? "Unmute" : "Mute";
+        break;
+      case "level": ring.style.setProperty("--lvl", e.value); break;
+      case "hearing":
+        statusEl.innerHTML = "Working out what you said…";
+        clearTimeout(hearingTimer);
+        hearingTimer = setTimeout(() => statusEl.innerHTML = words[document.body.dataset.state] || "", 8000);
+        break;
+      case "heard":
+        clearTimeout(hearingTimer);
+        if (!e.for_me) add("heard", e.text ? `Heard “${e.text}” (not for Rose)` : "Heard a sound, no words");
+        break;
+      case "you": add("you", e.text, e.typed ? "typed" : "said"); break;
+      case "rose": add("rose", e.text, e.secs ? `${e.secs}s` : ""); break;
+      case "error": add("error", e.text); break;
+    }
+  }
+
+  function connect() {
+    ws = new WebSocket(`ws://${location.host}/ws?t=${encodeURIComponent(token)}`);
+    ws.onopen = () => $("conn").classList.add("live");
+    ws.onmessage = (m) => { try { handle(JSON.parse(m.data)); } catch (_) {} };
+    ws.onclose = () => { $("conn").classList.remove("live"); statusEl.textContent = "Rose isn't running. Reconnecting…"; setTimeout(connect, 1500); };
+  }
+
+  $("box").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && $("box").value.trim() && ws?.readyState === 1) {
+      ws.send(JSON.stringify({ type: "say", text: $("box").value.trim() }));
+      $("box").value = "";
+    }
+  });
+  $("mute").onclick = () => ws?.readyState === 1 && ws.send(JSON.stringify({ type: "mute" }));
+  connect();
+</script>
+</body>
+</html>
