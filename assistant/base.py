@@ -132,6 +132,8 @@ class Assistant:
         self.away = Away(self)                   # at the PC or not: messages go to Telegram while he's away
         from notch import Notch
         self.notch = Notch(self)             # Rose Notch app at the top of the screen, when it runs
+        from kit_host import KitHost
+        self.kit = KitHost(self)             # the feature kit: the 86 features picked for the first Rose
         self._notch_utt = -1
         self._notch_said = ""                # his last answer, for Rose Notch's voice card
         self.connected = False
@@ -1001,7 +1003,7 @@ class Assistant:
             lambda: asyncio.create_task(self.notify(f"[System note] Learning his voice has finished: {msg} Tell him in one "
                                                     "short sentence.")))
         tasks = [asyncio.create_task(c) for c in (self._ticker(), self._agenda(), self._watch_audio_route(), self._narrator(), self._memory_keeper(), self._screen_feeder(), self._ctl(), self._hermes_link(), self._friend_link(), self._phone(), self.messages.run(), self.away.run(), self.call_watch.run(), self.instagram.run(), self.media.run(),
-                                                     self.dashboard.run(), self._proactive())]
+                                                     self.dashboard.run(), self._proactive(), self.kit.run())]
         self.send_engine()
         if not first:
             self.ui.send(type="notice", text="No brain available: add GEMINI_API_KEY or install the local model.")

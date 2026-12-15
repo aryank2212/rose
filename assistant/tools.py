@@ -416,6 +416,21 @@ DECLARATIONS = [
         "step": _s("INTEGER", "1-based step number"),
         "status": _s("STRING", enum=["running", "done", "failed", "skipped"]), "note": _s("STRING")},
         ["step", "status"]),
+    _fn("kit_find", "Find features in Rose's feature kit that fit a request: the HUD, mission clock, protocols, "
+        "diagnostics, agent squad, threat board, network radar, link/scam checks, workbench, blueprint, idea board, "
+        "knowledge graph, run the numbers, voice charts, deck forge, prototype maker, orbits, launches, satellites, "
+        "sky tonight, space facts, chess coach, philosophy, window layouts, sound sense, captions, screen OCR, "
+        "translator lens, battery forecast, power bill, body breaks, price watch, scaffolder, CI, commit writer, "
+        "docker deck, log detective, backup guardian, habits, focus streaks, expenses, downloads, snapshots, "
+        "weekly review, calendar, email triage, pair programming, terminal helper, GSoC, papers, twin, gestures, "
+        "plugin store and more. Use it when none of your own tools fits; it returns tool names and their arguments.",
+        {"query": _s("STRING", "What he wants, in a few words"), "limit": _s("INTEGER", "How many to list, default 8")},
+        ["query"]),
+    _fn("kit_run", "Run one feature-kit tool that kit_find listed. Anything it would send, install, restart or "
+        "change asks him first by itself.",
+        {"tool": _s("STRING", "The kit tool's name"),
+         "args": _s("STRING", "Its arguments as a JSON object, e.g. {\"city\": \"Delhi\"}; {} for none")},
+        ["tool"]),
     _fn("record_approval", "Record the user's spoken answer to the plan: approved=true only after a clear yes.",
         {"approved": _s("BOOLEAN")}, ["approved"]),
     # --- background jobs ---
@@ -801,7 +816,7 @@ ACTION_TOOLS = JOB_TOOLS | {"browser", "open_bookmark", "open_url", "web_search"
 # so doing them again is progress, not a loop.
 BROWSER_REPEATABLE = {"read", "text", "links", "tabs", "context", "selected", "find", "scroll", "wait_for", "key", "back",
                       "forward", "media", "switch"}
-NO_DEDUPE = {"call", "show_plan", "update_step", "record_approval", "job_status", "find_bookmarks", "search_files",
+NO_DEDUPE = {"kit_find", "call", "show_plan", "update_step", "record_approval", "job_status", "find_bookmarks", "search_files",
              "cancel_job", "window", "browser", "remember", "recall", "todo", "recall_research", "forget", "read_file", "list_dir", "volume", "media", "look_at_screen", "point_at",
              "clear_pointer", "day_status", "day_update", "shortcut", "customize", "predict", "research", "debug",
              "analytics", "past_tasks", "mute_self", "voice_lock", "health", "catch_up", "muted_recap", "my_words", "undo", "person", "reply_options",
@@ -1864,6 +1879,10 @@ class Toolbox:
             return self._update_step(a.get("step", 0), a.get("status", "done"), a.get("note", ""))
         if name == "record_approval":
             return self.set_approval(bool(a.get("approved")), "said it out loud")
+        if name == "kit_find":
+            return await self.j.kit.find(a.get("query", ""), int(a.get("limit") or 8))
+        if name == "kit_run":
+            return await self.j.kit.run_tool(a.get("tool", ""), a.get("args") or {})
         if name == "job_status":
             return jobs.summary()
         if name == "cancel_job":

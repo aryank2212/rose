@@ -8,7 +8,7 @@ import re
 
 CORE = {"news", "run_command", "open_url", "web_search", "open_app", "look_at_screen", "set_reminder", "remember", "recall",
         "todo", "show_plan", "update_step", "record_approval", "ask_gemini", "job_status", "cancel_job",
-        "switch_brain", "recall_research", "answer_agent"}
+        "switch_brain", "recall_research", "answer_agent", "kit_find", "kit_run"}
 
 GROUPS = [
     (r"\b(chrome|tab|tabs|page|site|website|click|scroll|type|fill|form|whatsapp|gmail|email|mail|linkedin|github|"
