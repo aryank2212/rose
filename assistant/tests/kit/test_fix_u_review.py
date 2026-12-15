@@ -170,6 +170,8 @@ console.log(JSON.stringify(cases.map(c => ctx.__m(...c))));
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
+@pytest.mark.skipif(not JS.exists(), reason="Rose 1.1 doesn't ship the kit's WhatsApp Web extension: Rose's own "
+                                           "Chrome extension owns WhatsApp")
 def test_whatsapp_chat_check_handles_non_latin_names():
     cases = [
         ["Mom", "राहुल", ""],            # Devanagari name, wrong chat open -> refuse

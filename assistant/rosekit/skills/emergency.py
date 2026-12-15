@@ -143,8 +143,16 @@ class Emergency(Skill):
             r = await client.get(url, headers={"User-Agent": "rose-assistant"})
             return r.json()
 
+    def _host_telegram(self) -> Any:
+        """Inside Rose 1.1 the host's own bot can reach the emergency contact (and only that chat)."""
+        call = self.ctx.extras.get("rose_telegram")
+        ready = getattr(call, "ready", None)
+        return call if call is not None and (not callable(ready) or ready()) else None
+
     async def _telegram(self, method: str, **params: Any) -> Any:
         token = self.ctx.settings.secret("TELEGRAM_BOT_TOKEN")
+        if not token and (host := self._host_telegram()) is not None:
+            return await host(method, **params)
         try:
             async with httpx.AsyncClient(timeout=15) as client:
                 r = await client.post(TELEGRAM.format(token=token, method=method), json=params)
@@ -173,7 +181,7 @@ class Emergency(Skill):
         contact = str(self.ctx.settings.get("owner_only", "emergency_contact") or "").strip()
         if not contact:
             return NOT_SET
-        if not self.ctx.settings.secret("TELEGRAM_BOT_TOKEN"):
+        if not self.ctx.settings.secret("TELEGRAM_BOT_TOKEN") and not self._host_telegram():
             return ("I can't send it: the Telegram bot token isn't set. Add TELEGRAM_BOT_TOKEN to Rose's "
                     "secrets file.")
         if self._busy:

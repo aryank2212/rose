@@ -434,9 +434,9 @@ class Intruder(Skill):
             msg = "The intruder alert is starting up."
         else:
             msg = f"The intruder alert isn't watching: {self.status}."
-        from ._owner_ping import owner_phone
+        from ._owner_ping import reachable
 
-        if owner_phone(self.ctx) is None:
+        if not reachable(self.ctx):
             msg += " Telegram isn't set up, so alerts only show on the laptop."
         if s.get("owner_only", "webcam") and s.get("owner_only", "intruder_photo"):
             msg += " Intruder photos are on and stay on the laptop."

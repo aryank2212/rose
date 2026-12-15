@@ -144,6 +144,7 @@ class KitHost:
         ctx.extras["rose"] = self.a
         self.voice.attach(ctx)                 # kit_voice
         self.ctx = ctx
+        import kit_messages; kit_messages.attach(self)  # noqa: E702  # kit_messages: Rose's messages feed the kit
         self.skills = SkillManager(ctx, paths.skills_dir())
         ctx.extras["skills_failed"] = self.skills.failed
         ctx.extras["skill_manager"] = self.skills
@@ -172,6 +173,7 @@ class KitHost:
     async def stop(self) -> None:
         if not self.ctx:
             return
+        import kit_messages; kit_messages.detach(self)  # noqa: E702  # kit_messages
         self.voice.detach()                    # kit_voice (undo in reverse: voice wraps the screen)
         __import__("kit_screen").uninstall(self)  # kit_screen
         pages = self.ctx.extras.get("pages")

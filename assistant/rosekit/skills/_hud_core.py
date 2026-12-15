@@ -177,7 +177,7 @@ def reminders_today(items: list[dict[str, Any]], now: datetime) -> int:
 
 # -- welcome back ----------------------------------------------------------------
 
-KIND_WORDS = {"message": "message", "reminder": "reminder", "brief": "brief", "system": "alert"}
+KIND_WORDS = {"message": "message", "email": "email", "reminder": "reminder", "brief": "brief", "system": "alert"}
 
 
 def notice_counts(notices: list[dict[str, Any]]) -> dict[str, int]:

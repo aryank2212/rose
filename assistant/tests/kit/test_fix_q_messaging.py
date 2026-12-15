@@ -267,6 +267,11 @@ def test_check_does_not_start_the_scheduler(monkeypatch):
 
     monkeypatch.setattr(app_mod, "Rose", FakeRose)
     monkeypatch.setattr(selfcheck, "run_checks", no_checks)
+    built = []
+    real_init = MessagingHub.__init__
+    monkeypatch.setattr(MessagingHub, "__init__", lambda self, *a, **k: (built.append(self), real_init(self, *a, **k)))
     assert cli.main(["check"]) == 0
-    assert tasks == [None]
-    assert MessagingHub.start is not None and MessagingHub.start.__name__ == "start"  # restored
+    # Rose 1.1: the kit runs inside Rose, whose own WhatsApp and Instagram stay in charge, so `check` never even
+    # builds the kit's messaging hub (the first Rose built it, with the scheduler held back).
+    assert tasks == [] and built == []
+    assert MessagingHub.start is not None and MessagingHub.start.__name__ == "start"  # untouched

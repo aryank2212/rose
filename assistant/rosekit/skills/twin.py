@@ -33,7 +33,10 @@ class Twin(Skill):
         c = hub.store.contact(event.get("app", ""), event.get("handle", ""))
         if c is None:
             return
-        text, _profile = await hub.draft(c, f"Reply naturally to their last message: {event.get('text', '')}")
+        try:
+            text, _profile = await hub.draft(c, f"Reply naturally to their last message: {event.get('text', '')}")
+        except Exception:  # noqa: BLE001 - no draft (e.g. one only the owner should answer): nothing to show
+            return
         self.pending = {"app": c.app, "handle": c.handle, "label": c.label, "text": text}
         self.ctx.show("draft", f"Reply to {c.label}:\n{text}")
 

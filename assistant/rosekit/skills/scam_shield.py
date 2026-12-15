@@ -160,20 +160,22 @@ class ScamShield(Skill):
         self._off = []
 
     async def _on_message(self, event) -> None:  # noqa: ANN001
+        # scam_flagged: the host (Rose) already warned about this one when she announced it.
         await self._consider(event.get("contact") or event.get("handle") or "", str(event.get("text") or ""),
-                             str(event.get("app") or "message"))
+                             str(event.get("app") or "message"), quiet=bool(event.get("scam_flagged")))
 
     async def _on_email(self, event) -> None:  # noqa: ANN001
         text = " ".join(str(event.get(k) or "") for k in ("subject", "snippet", "text"))
-        await self._consider(event.get("sender") or event.get("from") or "", text, "email")
+        await self._consider(event.get("sender") or event.get("from") or "", text, "email",
+                             quiet=bool(event.get("scam_flagged")))
 
-    async def _consider(self, sender: str, text: str, app: str) -> None:
+    async def _consider(self, sender: str, text: str, app: str, quiet: bool = False) -> None:
         if not text.strip():
             return
         score, reasons = scam_score(text)
         who = safe_label(sender)
         self.recent.append({"sender": who, "app": app, "text": text[:5000], "score": score, "reasons": reasons})
-        if not self._cfg("watch") or score < int(self._cfg("threshold")):
+        if quiet or not self._cfg("watch") or score < int(self._cfg("threshold")):
             return
         self.ctx.activity.record("scam", f"possible scam from {who} on {app}: {reasons[0]}")
         await self.ctx.notice(f"That message from {who} looks like a scam: {reasons[0]}.", priority="high",

@@ -41,7 +41,10 @@ class WelcomeBack(Skill):
         self._loop = asyncio.get_running_loop()
         self.active = True
         self.last_command = self.prev_command = time.time()
-        self._off = self.ctx.bus.on("notice", self._on_notice)
+        offs = [self.ctx.bus.on("notice", self._on_notice),
+                self.ctx.bus.on("message.received", self._on_message),
+                self.ctx.bus.on("email.received", self._on_message)]
+        self._off = lambda: [off() for off in offs]
         if not self._subscribed:  # VoiceState has no unsubscribe; `active` silences it after stop
             self.ctx.state.subscribe(self._on_change)
             self._subscribed = True
@@ -62,6 +65,21 @@ class WelcomeBack(Skill):
             "text": str(event.get("text", ""))[:300],
             "sender": str(event.get("sender", ""))[:60],
             "app": str(event.get("app", ""))[:20],
+        })
+
+    async def _on_message(self, event) -> None:  # noqa: ANN001
+        # Only messages the host passes on (Rose 1.1: her own WhatsApp, Instagram, Gmail, ...). The kit's own
+        # messaging hub announces with a "notice" instead, so it isn't counted twice.
+        if event.source != "rose":
+            return
+        email = event.name == "email.received"
+        self.notices.append({
+            "ts": time.time(),
+            "kind": "email" if email else "message",
+            "priority": "normal",
+            "text": str(event.get("snippet" if email else "text", ""))[:300],
+            "sender": str(event.get("sender" if email else "contact", ""))[:60],
+            "app": "Gmail" if email else str(event.get("platform") or str(event.get("app", "")).title())[:20],
         })
 
     def _on_change(self, change: Change) -> None:
