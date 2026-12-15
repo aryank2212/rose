@@ -4,6 +4,7 @@ Everything happens on this laptop with cheap spectrum checks on the mic
 frames Rose already gets. No sound is ever saved or sent anywhere; the
 detector keeps only a few seconds of numbers (levels and peak pitch).
 Cooker whistles are counted, so "how many whistles?" has an answer.
+Off unless you switch it on ("turn on sound sense", or the sound_sense.on setting).
 """
 
 from __future__ import annotations
@@ -14,7 +15,9 @@ from typing import Callable
 
 import numpy as np
 
+from ..core.paths import data_dir
 from ..core.skills import Skill
+from ..core.textio import JsonFile
 from ..core.tools import tool
 from ._sound_detect import Cooldown, SoundDetector
 
@@ -61,6 +64,9 @@ class SoundSense(Skill):
         self.whistles = 0
         self.last_heard: dict[str, float] = {}
         self.clock = clock
+        self.file = JsonFile(data_dir() / "sound_sense.json", {})
+        saved = self.file.load().get("on")
+        self._override: bool | None = saved if isinstance(saved, bool) else None
 
     def _setting(self, key: str, default):  # noqa: ANN001, ANN205
         try:
@@ -70,7 +76,15 @@ class SoundSense(Skill):
 
     @property
     def on(self) -> bool:
-        return bool(self._setting("on", True))
+        if self._override is not None:
+            return self._override  # what you last said by voice wins
+        return bool(self._setting("on", False))
+
+    def _set(self, value: bool) -> None:
+        data = self.file.load()
+        data["on"] = value
+        self.file.save(data)
+        self._override = value
 
     async def start(self) -> None:
         taps = self.ctx.extras.setdefault("audio_taps", [])
@@ -112,13 +126,26 @@ class SoundSense(Skill):
     @tool("sound_sense_status", "Say whether Rose is listening for the cooker whistle, alarms and the doorbell.")
     async def sound_sense_status(self) -> str:
         if not self.on:
-            return "Sound sense is off. You can switch it on in Rose's settings under sound sense."
+            return "Sound sense is off. Say turn on sound sense to switch it on."
         kinds = [NAMES[k] for k in KINDS if k in wanted_kinds(self._setting("kinds", list(KINDS)))]
         if not kinds:
             return "Sound sense is on, but no sounds are chosen in the settings."
         listed = kinds[0] if len(kinds) == 1 else ", ".join(kinds[:-1]) + " and " + kinds[-1]
         extra = f" I've counted {self.whistles} cooker whistle{'s' if self.whistles != 1 else ''}." if self.whistles else ""
         return f"I'm listening for the {listed}, all on this laptop.{extra}"
+
+    @tool("sound_sense_on", "Turn on sound sense: Rose listens for the cooker whistle, alarm beeps and the doorbell, "
+                            "on this laptop only.")
+    async def sound_sense_on(self) -> str:
+        self._set(True)
+        if self.ctx.extras.get("voice_loop") is None:
+            return "Sound sense is on, but my microphone isn't running right now, so I can't hear anything yet."
+        return "Sound sense is on. I'll tell you when I hear the cooker whistle, an alarm or the doorbell."
+
+    @tool("sound_sense_off", "Turn off sound sense, so Rose stops listening for the cooker, alarms and the doorbell.")
+    async def sound_sense_off(self) -> str:
+        self._set(False)
+        return "Sound sense is off."
 
     @tool("cooker_count", "How many pressure-cooker whistles Rose has heard since the count was reset.")
     async def cooker_count(self) -> str:

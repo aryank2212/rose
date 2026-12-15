@@ -508,6 +508,7 @@ class Assistant:
         self.mic_level = 0.0 if echo or self.muted else min(1.0, max(0.0, rms - self.noise_floor) * 10)   # looks muted
         if voice:
             self.last_voice, self.heard = now, True
+        if (kv := getattr(getattr(self, "kit", None), "voice", None)) is not None: kv.feed(data, echo or deaf)  # kit_voice: clap wake, sound sense
 
         if self.dictation.on_audio(data, voice and not echo and not self.muted, now):
             return                                           # dictating: his words are typed, not sent to a brain
@@ -581,6 +582,8 @@ class Assistant:
                 self.brain.on_new_request()
         self.user_utt += text
         self.caption("you", text, new=True if typed else (True if new else None))
+        kv = getattr(getattr(self, "kit", None), "voice", None)           # kit_voice: his words reach the feature kit
+        guest = kv.heard(self.user_utt, typed) if kv is not None else False   # kit_voice: a guest's words aren't his yes
         try:
             import commitments
             import interaction
@@ -589,7 +592,7 @@ class Assistant:
                 self.loop.call_later(5, lambda: asyncio.create_task(self.notify(note)))
         except Exception:
             log.debug("commitments", exc_info=True)
-        decision = None if self.muted else self.tools.on_user_words(self.user_utt)    # "yes" to a plan is not heard while muted
+        decision = None if self.muted or guest else self.tools.on_user_words(self.user_utt)    # "yes" to a plan is not heard while muted
         if decision:
             log.info("plan %s by the user's words: %r", decision, self.user_utt)
         if SLEEP.search(self.user_utt) and self.wake.enabled and not self.muted:
@@ -597,7 +600,7 @@ class Assistant:
             import sounds
             sounds.play(self, "sleep")
             log.info("asleep (asked)")
-        target = None if self.muted else parse_switch(self.user_utt)   # "switch to qwen": handled in code, not left to a model
+        target = None if self.muted or guest else parse_switch(self.user_utt)   # "switch to qwen": handled in code, not left to a model
         if target and target != self._switch_asked and (target != self.active or self.switching):
             self._switch_asked = target
             log.info("voice command: switch to %s", target)
@@ -612,6 +615,8 @@ class Assistant:
         if self.muted and name not in OBSERVING_TOOLS:
             log.info("muted (observing): refused %s", name)
             return "error: he has muted you; you are only observing, so no tasks now. Say nothing about it."
+        if (kv := getattr(getattr(self, "kit", None), "voice", None)) is not None and (no := kv.guest_refusal(name, a)):  # kit_voice
+            return no
         kind, label = describe(name, a)
         self.seq += 1
         aid = f"a{self.seq}"

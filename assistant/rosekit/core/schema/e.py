@@ -2,8 +2,8 @@
 
 SCHEMA = {
     "sound_sense": {
-        "on": (bool, True, "Listen for the cooker whistle, alarm beeps and the doorbell. Runs on this laptop only; "
-                           "no sound is ever saved or sent."),
+        "on": (bool, False, "Listen for the cooker whistle, alarm beeps and the doorbell (off unless you switch it "
+                            "on). Runs on this laptop only; no sound is ever saved or sent."),
         "kinds": (list, ["whistle", "alarm", "doorbell"], "Which sounds to notice: whistle, alarm, doorbell."),
         "cooldown_seconds": (int, 120, "Seconds before the same kind of sound is announced again."),
     },

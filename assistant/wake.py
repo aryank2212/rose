@@ -144,7 +144,9 @@ class WakeGate:
             if not has_speech(pcm):                   # a noise, not a voice: don't spend the recogniser on it
                 return
             import voicegate
-            if voicegate.allow(pcm, self.music(), True) != "owner":
+            verdict = voicegate.allow(pcm, self.music(), True)
+            kv = getattr(getattr(self.a, "kit", None), "voice", None)      # kit_voice: guest mode lets a guest wake her
+            if (kv.guest_verdict(verdict) if kv is not None else verdict) != "owner":
                 return                                # someone else, music, or learning his voice: not a wake word
             model = getattr(self.recogniser, "model", None)
             if model is None:                         # recogniser still loading: don't make him wait for it

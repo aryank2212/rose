@@ -147,6 +147,7 @@ def test_notice_texts_and_kinds():
 # -- sound sense skill -------------------------------------------------------------
 async def test_sound_sense_counts_and_notices():
     ctx = Context(settings=Settings.load())
+    ctx.settings.set("sound_sense", "on", True)  # off unless he switches it on
     seen = []
     ctx.bus.on("notice", lambda e: seen.append((e["text"], e["priority"])))
     now = [0.0]
@@ -169,6 +170,7 @@ async def test_sound_sense_counts_and_notices():
 
 async def test_sound_sense_tap_end_to_end_and_off_switch():
     ctx = Context(settings=Settings.load())
+    ctx.settings.set("sound_sense", "on", True)  # off unless he switches it on
     skill = SoundSense(ctx)
     sig = np.concatenate([room(0.5), tone(3000, 2.5), room(0.5)])
     for i in range(0, sig.size, 480):

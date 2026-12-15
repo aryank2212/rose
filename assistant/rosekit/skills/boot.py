@@ -17,6 +17,18 @@ from ._hud_core import build_roll_call, reminders_today, speak_aside
 BUDGET = 4.0  # seconds for all the checks together
 
 
+def voice_ok(ctx) -> bool:  # noqa: ANN001
+    """Is the voice on? Inside Rose 1.x her own voice state answers (extras["voice_ok"]); the first Rose's
+    voice loop counted when it was running."""
+    probe = ctx.extras.get("voice_ok")
+    if callable(probe):
+        try:
+            return bool(probe())
+        except Exception:  # noqa: BLE001
+            return False
+    return ctx.extras.get("voice_loop") is not None
+
+
 class Boot(Skill):
     name = "boot"
 
@@ -67,7 +79,7 @@ class Boot(Skill):
         homelab = await self._homelab(sm, BUDGET - (time.monotonic() - started))
         return build_roll_call(
             owner=self.ctx.owner,
-            voice_ok=self.ctx.extras.get("voice_loop") is not None,
+            voice_ok=voice_ok(self.ctx),
             failed=len(failed),
             homelab=None if startup and homelab is False else homelab,
             host=self.ctx.settings.get("homelab", "host"),

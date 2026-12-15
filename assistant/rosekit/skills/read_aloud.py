@@ -16,6 +16,9 @@ from ..core.tools import tool
 from ..desktop import extras
 
 
+PART_CHARS = 320  # read in parts of a few sentences when Rose's own voice reads
+
+
 class ReadAloud(Skill):
     name = "read_aloud"
 
@@ -41,13 +44,29 @@ class ReadAloud(Skill):
 
     async def _reader(self) -> None:
         skipped = 0
+        exact = self.ctx.extras.get("say_exact")  # inside Rose 1.x: her own voice reads it word for word
         while self.pos < len(self.lines):
             line = self.lines[self.pos]
             self.pos += 1
             if not is_english(line):
                 skipped += 1
                 continue
-            await self.ctx.say(line)
+            if exact is None:
+                await self.ctx.say(line)
+                continue
+            start, part = self.pos - 1, [line]
+            while (self.pos < len(self.lines) and sum(map(len, part)) < PART_CHARS
+                   and is_english(self.lines[self.pos])):
+                part.append(self.lines[self.pos])
+                self.pos += 1
+            try:
+                done = await exact(" ".join(part))
+            except asyncio.CancelledError:
+                self.pos = start  # stopped mid-part: "continue reading" starts this part again
+                raise
+            if not done:
+                self.pos = start
+                return
         if skipped:
             await self.ctx.say(f"Done. I skipped {skipped} lines that weren't in English.")
 

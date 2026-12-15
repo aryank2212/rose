@@ -24,6 +24,8 @@ import re
 import time
 from typing import Any
 
+from kit_voice import KIT_HIDDEN_TOOLS, KitVoice, hidden_reply  # kit_voice
+
 log = logging.getLogger("rose.kit")
 
 ASK_TIMEOUT_S = 180.0          # how long a kit question waits for his yes before it counts as a no
@@ -98,6 +100,7 @@ class KitHost:
         self.error = ""
         self.waiting: dict[str, dict] = {}     # action id -> the question shown to him
         self.background: set[asyncio.Task] = set()
+        self.voice = KitVoice(a)               # kit_voice: the kit's voice features in Rose's own audio
 
     # ---- start ---------------------------------------------------------------------------------------
     async def run(self) -> None:
@@ -139,6 +142,7 @@ class KitHost:
         ctx.bus.on("notice", self._on_notice)
         ctx.extras["ask_text"] = self._ask_text
         ctx.extras["rose"] = self.a
+        self.voice.attach(ctx)                 # kit_voice
         self.ctx = ctx
         self.skills = SkillManager(ctx, paths.skills_dir())
         ctx.extras["skills_failed"] = self.skills.failed
@@ -152,6 +156,7 @@ class KitHost:
         await self.skills.load_builtin(only=self._builtin_names())
         kit_screen.adapt(self)  # kit_screen: Rose's own boot, welcome back, persona, earcons, pages
         self.skills.start_watching()
+        await self.voice.loaded(self.skills)   # kit_voice
         ctx.bus.emit_soon("rose.started", source="kit")
         n = len(ctx.tools.names)
         log.info("feature kit ready: %d skills, %d tools, %d failed (%s)", len(self.skills.skills), n,
@@ -167,6 +172,7 @@ class KitHost:
     async def stop(self) -> None:
         if not self.ctx:
             return
+        self.voice.detach()                    # kit_voice (undo in reverse: voice wraps the screen)
         __import__("kit_screen").uninstall(self)  # kit_screen
         pages = self.ctx.extras.get("pages")
         if pages:
@@ -255,7 +261,8 @@ class KitHost:
         if not self.ctx:
             return []
         tb = self.ctx.tools
-        return [t for n in tb.names if (t := tb.get(n)) is not None and _callable(t)]  # kit_homelab: no hidden tools
+        return [t for n in tb.names if (t := tb.get(n)) is not None and _callable(t)
+                and n not in KIT_HIDDEN_TOOLS]  # kit_homelab: no hidden tools; kit_voice: hidden
 
     async def _wait_ready(self) -> str:
         if self.ready is not None and not self.ready.is_set():
@@ -304,6 +311,8 @@ class KitHost:
                 return "error: args must be a JSON object, like {\"city\": \"Delhi\"}"
         if not isinstance(args, dict):
             return "error: args must be a JSON object"
+        if name in KIT_HIDDEN_TOOLS:                                   # kit_voice: Rose's own tool does it
+            return hidden_reply(name)
         tools = {t.name: t for t in self._tools()}
         if name not in tools or not _callable(tools[name]):  # kit_homelab
             return f"error: the kit has no tool called {name}; use kit_find first"
