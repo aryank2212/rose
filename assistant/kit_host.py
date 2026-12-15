@@ -133,8 +133,8 @@ class KitHost:
             ctx.desktop = make_desktop(settings.get("desktop", "backend"))
         except Exception as exc:  # noqa: BLE001
             log.warning("kit desktop control unavailable: %s", exc)
-        ctx.set_voice(self._say)
-        ctx.set_screen(self._show)
+        import kit_screen  # kit_screen
+        kit_screen.install(self, ctx)  # kit_screen: the kit's voice and screen, page opener, quiet defaults
         ctx.guard.add_approver(self._approver)
         ctx.bus.on("notice", self._on_notice)
         ctx.extras["ask_text"] = self._ask_text
@@ -150,6 +150,7 @@ class KitHost:
         except Exception as exc:  # noqa: BLE001
             log.warning("kit pages couldn't start: %s", exc)
         await self.skills.load_builtin(only=self._builtin_names())
+        kit_screen.adapt(self)  # kit_screen: Rose's own boot, welcome back, persona, earcons, pages
         self.skills.start_watching()
         ctx.bus.emit_soon("rose.started", source="kit")
         n = len(ctx.tools.names)
@@ -166,6 +167,7 @@ class KitHost:
     async def stop(self) -> None:
         if not self.ctx:
             return
+        __import__("kit_screen").uninstall(self)  # kit_screen
         pages = self.ctx.extras.get("pages")
         if pages:
             try:
@@ -178,19 +180,14 @@ class KitHost:
     # ---- what the kit says and shows ------------------------------------------------------------------
     async def _say(self, text: str) -> None:
         """The kit wants something said: Rose says it in her own voice (English only, like everything she says)."""
-        text = _clean(str(text).strip())  # kit_homelab
+        text = _clean(str(text or "").strip())  # kit_homelab
         if text:
-            await self.a.notify(f"[System note from Rose's feature kit] Say this to him, in your own words, in one or "
-                                f"two short sentences: {text[:600]}")
+            await __import__("kit_screen").say(self, text)  # kit_screen
 
     def _show(self, kind: str, text: str) -> None:
         text = _clean(str(text or "").strip())  # kit_homelab
-        if not text or kind in ("you", "rose", "mode"):
-            return
-        try:
-            self.a.notch.notice("Rose", "message", kind.replace("_", " ").title()[:40], text[:300])
-        except Exception:  # noqa: BLE001
-            pass
+        if text:
+            __import__("kit_screen").show(self, kind, text)  # kit_screen: Rose Notch, Rose's window, throttled
 
     async def _on_notice(self, event: Any) -> None:
         text = str(_get(event, "text", "")).strip()
