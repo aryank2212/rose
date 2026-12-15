@@ -1,5 +1,9 @@
 # Changes
 
+## 1.1.1 · Rose (15 December 2026)
+- **Gemini Live connects again.** `google-genai` 3.x talks to the v1 API, where Live is missing, so Rose said the brain was not connected. `requirements.txt` now pins `google-genai>=2.32,<3`, the version CLOVE runs.
+- `./run.sh --list-models` no longer drops its client mid-listing.
+
 ## 1.1.0 · Rose (15 December 2026)
 - **The feature kit: 86 more features.** The 36 from the first Rose's rounds two to four and its 50 Iron Man features run inside Rose, beside everything CLOVE does (which works as before). Rose reaches them through two tools, `kit_find` and `kit_run`, so her tool list stays small. The full list is in the README.
 - **Same approvals.** Anything a kit feature would send, post, install, restart, commit or run becomes a plan on Rose Notch and in the window and waits for your yes. One yes covers one action; no answer in 3 minutes is a no. The owner-only switches (auto-texter, webcam, gestures, phone HUD, intruder photo, emergency contact) change only in the kit's settings file.

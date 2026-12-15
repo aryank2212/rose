@@ -176,7 +176,8 @@ def main():
         if config.GEMINI_API_KEY:
             from google import genai
             print("Gemini Live models:")
-            for m in genai.Client(api_key=config.GEMINI_API_KEY).models.list():
+            client = genai.Client(api_key=config.GEMINI_API_KEY)  # keep a reference: a temporary one is closed mid-call
+            for m in client.models.list():
                 if "bidiGenerateContent" in (m.supported_actions or []):
                     print("  ", m.name)
         import subprocess

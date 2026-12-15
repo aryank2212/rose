@@ -1,4 +1,4 @@
-google-genai>=2.32
+google-genai>=2.32,<3  # 3.x defaults to the v1 API, where Gemini Live is missing (404 on connect); CLOVE runs 2.33
 websockets>=16
 sounddevice>=0.5
 numpy>=2
