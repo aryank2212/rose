@@ -5,6 +5,11 @@ numpy>=2
 python-dotenv>=1
 pillow>=11
 python-xlib>=0.33
+# the feature kit (Rose 1.1): light packages it needs
+httpx>=0.27
+aiohttp>=3.9
+psutil>=5.9
+chess>=1.10
 # local Qwen brain (see scripts/install_local.sh):
 ollama>=0.6
 faster-whisper>=1.2

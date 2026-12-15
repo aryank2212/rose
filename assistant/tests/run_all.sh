@@ -12,4 +12,11 @@ for t in tests/test_memory.py tests/test_memory_learn.py tests/test_fastpath.py 
   echo "== $t"; .venv/bin/python "$t" || fail=1
 done
 .venv/bin/python tests/test_call_attach.py start || fail=1
+# The feature kit's own tests (pytest, fakes only; its settings go to temporary folders).
+echo "== tests/kit"
+if .venv/bin/python -c "import pytest, pytest_asyncio" 2>/dev/null; then
+  (cd tests/kit && ../../.venv/bin/python -m pytest -q -p no:cacheprovider .) || fail=1
+else
+  echo "   the kit tests need pytest: .venv/bin/python -m pip install pytest pytest-asyncio"; fail=1
+fi
 [ $fail = 0 ] && echo "ALL PASSED" || { echo "SOME TESTS FAILED"; exit 1; }

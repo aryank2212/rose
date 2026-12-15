@@ -561,6 +561,37 @@ sender's name and @username, and can reply, with no browser and no password (`as
 
 Replies work within 24 hours of their last message. The token lasts 60 days; ROSE renews it every few weeks.
 
+## Feature kit (Rose 1.1)
+
+The 86 features picked for the first Rose (rounds two to four and the Iron Man set; the list is in the
+[README](../README.md#new-in-11-the-feature-kit)) live in `rosekit/` and run inside Rose through `kit_host.py`.
+
+- **How the model reaches them:** two tools. `kit_find` lists the kit tools that fit a request (with their
+  arguments); `kit_run` runs one with a JSON object of arguments. A tool that takes longer than 25 seconds keeps
+  running in the background, and its result comes back as a system note that Rose says in her own words.
+- **Voice, screen, brain:** what the kit wants said goes through Rose's own voice (English only); what it shows
+  goes to Rose Notch; urgent notices are spoken, the rest shown. Its brain is Rose's Gemini client, so it never
+  reads the key.
+- **Approvals:** the kit's guard (send, post, install, restart, commit, run code Rose wrote) becomes a plan
+  "Rose needs your yes" on Rose Notch and in the window. Your yes or no is recorded like any plan's; one yes
+  covers that one action and doesn't open Rose's own risky tools. No answer in 3 minutes is a no.
+- **Owner-only switches** (`[owner_only]` in `~/.config/rose/kit/settings.toml`): auto-texter, webcam, gestures,
+  phone HUD, intruder photo, emergency contact, and a few more. Only you change them, by editing that file.
+- **Files:** settings and keys in `~/.config/rose/kit` (`settings.toml`, `secrets.env`, your own skills in
+  `skills/`), data in `~/.local/share/rose/kit`, cache in `~/.cache/rose/kit`. On Windows: `%APPDATA%\Rose\kit`
+  and `%LOCALAPPDATA%\Rose\kit`.
+- **Kept out:** the kit's `basics`, `messages`, `selfcheck` and `boot_core` skills, because Rose already does those
+  her own way.
+- **Off:** `ROSE_KIT=0` in `.env`. A kit skill that fails to load is switched off and reported; Rose carries on.
+- **Packages:** light ones are in `requirements.txt`; optional ones in `requirements-kit.txt` (install.sh asks,
+  default no). `./run.sh --doctor` shows loaded and failed kit skills and missing extras;
+  `.venv/bin/python kit_install.py` prints the same rows on their own.
+- **Calendar and Gmail:** make a Google OAuth client (Desktop app, Calendar and Gmail APIs on), put
+  `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the kit's `secrets.env`, then run
+  `.venv/bin/python kit_install.py google-login` once. Where a kit message says `rose google-login`, this is it.
+- **Tests:** `cd tests/kit && ../../.venv/bin/python -m pytest -q` (needs `pytest` and `pytest-asyncio`);
+  `tests/run_all.sh` runs them too.
+
 ## If ROSE won't start
 
 Look at `journalctl --user -u rose -n 30`. If it says `No module named 'dotenv'` (or another package), ROSE's Python
@@ -622,3 +653,5 @@ or tell mise to keep that version (`mise use python@3.14`).
 | `backups.py`, `privacy.py`, `servers.py` | daily backups and what isn't backed up; cloud use and offline mode; Anton on the notch |
 | `research.py`, `localdebug.py` | live lookups and watched topics; running and reading failing commands, logs and stack traces |
 | `ui.py`, `ui/`, `dashboard.py` | the command-centre window (local websocket, per-run token) and its live data: telemetry, service checks, workspace, settings, window control |
+| `kit_host.py`, `rosekit/` | the feature kit (Rose 1.1): its two tools, voice, screen, brain and approvals, and the kit's skills |
+| `kit_install.py`, `requirements-kit.txt` | the kit's packages, its doctor rows, and `google-login` |

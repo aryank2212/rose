@@ -1,0 +1,15 @@
+# Optional extras for the feature kit (Rose 1.1). Rose works without them: each feature that needs one says
+# what it is missing. install.sh offers these (default no); or, any time:
+#   assistant/.venv/bin/python -m pip install -r assistant/requirements-kit.txt
+# install.sh installs them one at a time, so one that has no build for your Python doesn't stop the rest.
+ephem>=4.1                # sky tonight, satellites overhead
+matplotlib>=3.8           # voice charts as pictures (SVG without it)
+python-pptx>=0.6          # deck forge .pptx (HTML decks without it)
+pytesseract>=0.3          # screen OCR and translator lens on this PC (also needs the tesseract program)
+opencv-python>=4.8        # webcam, intruder photo, gestures (each off until you switch it on yourself)
+mediapipe>=0.10           # gestures
+pypdf>=4.0                # paper explainer and file finder for PDFs
+send2trash>=1.8           # tidy downloads moves files to the trash
+lz4>=4.0                  # Firefox tabs in project snapshots
+resemblyzer>=0.1.4        # guest mode (telling voices apart); large: brings in PyTorch
+soundcard>=0.4; sys_platform == 'win32'   # meeting notes and live captions on Windows

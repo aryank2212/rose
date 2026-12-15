@@ -116,6 +116,13 @@ def run():
         _row(OK, "Memory", memory.stats())
     except Exception as e:
         _row(BAD, "Memory", str(e)[:70])
+    # kit_install: the feature kit (loaded / failed skills, missing optional extras); prints no secrets
+    try:
+        import kit_install
+        for kind, what, detail, fix in kit_install.doctor_rows(_log_last):
+            _row({"ok": OK, "warn": WARN, "bad": BAD}[kind], what, detail, fix)
+    except Exception as e:
+        _row(WARN, "Feature kit", f"couldn't check: {str(e)[:60]}")
     err = _log_last("ERROR", "Traceback")
     if err:
         _row(WARN, "Last error in log", err[:90], f"see {config.STATE_DIR / 'rose.log'}")

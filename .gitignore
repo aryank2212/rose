@@ -19,3 +19,8 @@ nohup.out
 
 # Friend builds (scripts/make_friend_build.sh)
 /dist/
+
+# The feature kit (Rose 1.1): its keys live in ~/.config/rose/kit/secrets.env; never commit a copy
+secrets.env
+*.secrets.env
+**/__pycache__/

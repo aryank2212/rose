@@ -11,8 +11,9 @@ bold() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 ask() { local a; read -r -p "  $1 [Y/n] " a; [[ -z "$a" || "$a" =~ ^[Yy] ]]; }
+ask_no() { local a; read -r -p "  $1 [y/N] " a; [[ "$a" =~ ^[Yy] ]]; }
 
-[ "$(uname -s)" = Linux ] || { echo "ROSE runs on Linux only."; exit 1; }
+[ "$(uname -s)" = Linux ] || { echo "ROSE runs on Linux only for now (README.md, section Windows, says what works there)."; exit 1; }
 
 bold "1. Checking this PC"
 missing=()
@@ -42,6 +43,22 @@ fi
 echo "  Installing Python packages (a few minutes the first time)…"
 "$app/.venv/bin/python" -m pip install --quiet -r "$app/requirements.txt"
 ok "Python packages installed"
+
+# The feature kit's optional extras (Rose 1.1). Rose works without them: each feature says what it's missing.
+kit_req="$app/requirements-kit.txt"
+if [ -f "$kit_req" ] && ask_no "Also install the feature kit's optional extras (sky, charts, slides, OCR, webcam, PDFs; can take a while)?"; then
+  failed=()
+  while IFS= read -r line; do
+    line="${line%%#*}"; line="${line%"${line##*[![:space:]]}"}"
+    [ -z "$line" ] && continue
+    "$app/.venv/bin/python" -m pip install --quiet "$line" >/dev/null 2>&1 || failed+=("${line%%[<>=;]*}")
+  done < "$kit_req"
+  if [ ${#failed[@]} -eq 0 ]; then ok "Feature kit extras installed"
+  else warn "Not installed (no build for this Python or PC): ${failed[*]}. Those features say what they need."; fi
+  command -v tesseract >/dev/null || warn "tesseract not found: screen OCR on this PC needs it (e.g. sudo pacman -S tesseract tesseract-data-eng)"
+else
+  ok "Feature kit extras skipped (later: assistant/.venv/bin/python -m pip install -r assistant/requirements-kit.txt)"
+fi
 
 env="$app/.env"
 # CLOVE's own settings file, if CLOVE is on this PC: CLOVE_DIR, its login service, or the usual folders.

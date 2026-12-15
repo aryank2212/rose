@@ -1,5 +1,15 @@
 # Changes
 
+## 1.1.0 · Rose (15 December 2026)
+- **The feature kit: 86 more features.** The 36 from the first Rose's rounds two to four and its 50 Iron Man features run inside Rose, beside everything CLOVE does (which works as before). Rose reaches them through two tools, `kit_find` and `kit_run`, so her tool list stays small. The full list is in the README.
+- **Same approvals.** Anything a kit feature would send, post, install, restart, commit or run becomes a plan on Rose Notch and in the window and waits for your yes. One yes covers one action; no answer in 3 minutes is a no. The owner-only switches (auto-texter, webcam, gestures, phone HUD, intruder photo, emergency contact) change only in the kit's settings file.
+- **Its own folders:** `~/.config/rose/kit` and `~/.local/share/rose/kit`. The kit never reads Rose's `.env` or the Gemini key; it thinks with Rose's Gemini client. `ROSE_KIT=0` in `.env` turns it off.
+- **Packages:** httpx, aiohttp, psutil and python-chess join `requirements.txt`. Heavier optional ones are in `requirements-kit.txt`; `./install.sh` offers them (default no) and installs them one by one. A feature whose package is missing says so instead of crashing.
+- **Doctor:** `./run.sh --doctor` shows the kit's folders, loaded and failed skills, and which optional extras and programs are missing. It prints no secrets.
+- **Google sign-in for the kit's calendar and mail:** `assistant/.venv/bin/python assistant/kit_install.py google-login`.
+- **Tests:** `tests/run_all.sh` also runs the kit's pytest suite.
+- **Windows:** the kit's paths and platform checks work on Windows, but Rose herself still runs on Linux only. The README's Windows section says what works where.
+
 ## 1.0.0 · Rose (15 December 2026)
 - **ROSE is CLOVE, renamed.** Everything CLOVE does comes along, and it works the same way: the Gemini Live brain that hears, thinks and speaks in one stream, the local Qwen, Hybrid and Backup brains, the wake word, plans you approve, the Notch, Chrome control, WhatsApp and Instagram, calls, routines, memory, screen vision, dictation, machines, friends and coding agents.
 - **Rose is the default voice** (Aoede on Gemini, af_bella on the local brain). Say "switch to Clove" for the male voice. ROSE answers to "Rose" or "Clove".
